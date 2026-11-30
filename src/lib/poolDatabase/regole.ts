@@ -147,7 +147,8 @@ export function pianoPool3nr(
         piano.nuove.push({
             chiave,
             name: capo.name?.trim() || 'Lead senza nome',
-            phone: capo.phone.trim(),
+            // Forma normalizzata, come il sync del Pool 1 (senza +39).
+            phone: chiave,
             email: capo.email?.trim() || ordinato.find(s => s.email?.trim())?.email?.trim() || null,
             acContactId: ac,
             schedaVecchiaId: capo.id,
@@ -261,26 +262,64 @@ export function passoContatore(contatore: number, ogni: number): { nuovo: number
     return { nuovo: c, scatta: false }
 }
 
+/**
+ * Turno dei GDO in cui la ricarica può scattare, ora di Roma. `giorni` ISO:
+ * 1 = lunedì ... 6 = sabato, 7 = domenica. Orario [da, a): da incluso, a escluso.
+ */
+export interface TurnoRicarica { giorni: number[]; da: string; a: string }
+
+/** Turno dei GDO (titolare): lunedì-sabato, 13:30-20:00. */
+export const TURNO_GDO: TurnoRicarica = { giorni: [1, 2, 3, 4, 5, 6], da: '13:30', a: '20:00' }
+
+const ORA_HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
+const minutiDi = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
+
+function parseTurno(v: unknown): TurnoRicarica | null {
+    if (v === undefined) return TURNO_GDO
+    if (!v || typeof v !== 'object') return null
+    const t = v as any
+    if (!Array.isArray(t.giorni) || t.giorni.length === 0) return null
+    const giorni = t.giorni.map((g: unknown) => intero(g, 1, 7))
+    if (giorni.some((g: number | null) => g === null)) return null
+    if (typeof t.da !== 'string' || typeof t.a !== 'string' || !ORA_HHMM.test(t.da) || !ORA_HHMM.test(t.a)) return null
+    if (minutiDi(t.da) >= minutiDi(t.a)) return null
+    return { giorni: [...new Set(giorni as number[])].sort(), da: t.da, a: t.a }
+}
+
+const FMT_ROMA = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const GIORNO_ISO: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }
+
+/** `ora` cade nel turno? Giorno e ora di Roma (ora legale compresa). */
+export function nelTurno(turno: TurnoRicarica, ora: Date): boolean {
+    const parti = FMT_ROMA.formatToParts(ora)
+    const giorno = GIORNO_ISO[parti.find(p => p.type === 'weekday')?.value ?? '']
+    const minuti = Number(parti.find(p => p.type === 'hour')?.value) * 60 + Number(parti.find(p => p.type === 'minute')?.value)
+    if (!turno.giorni.includes(giorno)) return false
+    return minuti >= minutiDi(turno.da) && minuti < minutiDi(turno.a)
+}
+
 export interface ImpostazioneRicarica {
     attivo: boolean
     soglia: number
     pool: RichiestaPool[]
     compensa: boolean
     intervalloMinuti: number
+    turno: TurnoRicarica
 }
 
-/** Valori iniziali decisi dal titolare il 30/11/2026: a 5 o meno, 10 dal Pool 1 e 10 dal Pool 2. */
+/** Valori iniziali decisi dal titolare il 30/11/2026: a 5 o meno, 10 dal Pool 1 e 10 dal Pool 2, solo nel turno. */
 export const RICARICA_INIZIALE: ImpostazioneRicarica = {
     attivo: true,
     soglia: 5,
     pool: [{ bucket: BUCKET_POOL_SETTEMBRE, n: 10 }, { bucket: BUCKET_POOL_3NR, n: 10 }],
     compensa: true,
     intervalloMinuti: 10,
+    turno: TURNO_GDO,
 }
 
 export const RICARICA_SPENTA: ImpostazioneRicarica = { ...RICARICA_INIZIALE, attivo: false }
 
-/** Come parseDistribuzione: assente o fuori misura → spenta. soglia, compensa e intervallo hanno un default. */
+/** Come parseDistribuzione: assente o fuori misura → spenta. soglia, compensa, intervallo e turno hanno un default. */
 export function parseRicarica(raw: string | null | undefined): ImpostazioneRicarica {
     if (!raw) return RICARICA_SPENTA
     let v: any
@@ -289,12 +328,13 @@ export function parseRicarica(raw: string | null | undefined): ImpostazioneRicar
     const soglia = v.soglia === undefined ? RICARICA_INIZIALE.soglia : intero(v.soglia, 0, 100)
     const intervalloMinuti = v.intervalloMinuti === undefined ? RICARICA_INIZIALE.intervalloMinuti : intero(v.intervalloMinuti, 1, 24 * 60)
     const pool = parsePool(v.pool, 100)
-    if (soglia === null || intervalloMinuti === null || pool === null) return RICARICA_SPENTA
-    return { attivo: v.attivo === true, soglia, pool, compensa: v.compensa !== false, intervalloMinuti }
+    const turno = parseTurno(v.turno)
+    if (soglia === null || intervalloMinuti === null || pool === null || turno === null) return RICARICA_SPENTA
+    return { attivo: v.attivo === true, soglia, pool, compensa: v.compensa !== false, intervalloMinuti, turno }
 }
 
 /**
- * Serve una ricarica? Accesa, `soglia` o meno lead da chiamare in prima
+ * Serve una ricarica? Accesa, dentro il turno dei GDO, `soglia` o meno lead da chiamare in prima
  * chiamata, e l'ultima ricarica di questo GDO più vecchia dell'intervallo
  * minimo (due letture della board insieme non danno 40 lead: la seconda,
  * sotto lock, trova l'ultima ricarica appena scritta).
@@ -306,6 +346,7 @@ export function deveRicaricare(p: {
     ora: Date
 }): boolean {
     if (!p.impostazione.attivo) return false
+    if (!nelTurno(p.impostazione.turno, p.ora)) return false
     if (p.daChiamare > p.impostazione.soglia) return false
     if (p.ultimaRicarica && p.ora.getTime() - p.ultimaRicarica.getTime() < p.impostazione.intervalloMinuti * 60_000) return false
     return true

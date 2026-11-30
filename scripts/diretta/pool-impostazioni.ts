@@ -11,19 +11,24 @@
  *   ... --solo-distribuzione | --solo-ricarica          una sola delle due
  *   ... --spegni --esegui                               attivo=false (il resto resta com'è)
  *   ... --solo-ricarica --json '{"attivo":true,"soglia":5,"pool":[...],"compensa":true}' --esegui
+ *
+ * Sicurezza (revisione 30/11/2026): non accende niente che peschi dal Pool 1 (DB_2026_09)
+ * finché nel bucket non c'è almeno un lead prenotato per il bot (intakeBatch che comincia
+ * con DATABASE_POOL_BOT_, assegnato a un account bot): altrimenti i GDO si prenderebbero
+ * anche la parte del bot. --forza supera il blocco.
  */
-import { eq } from 'drizzle-orm'
+import { and, eq, like } from 'drizzle-orm'
 import { db } from '../../src/db'
-import { appSettings } from '../../src/db/schema'
+import { appSettings, leads, users } from '../../src/db/schema'
 import {
-    CHIAVE_DISTRIBUZIONE, CHIAVE_RICARICA, DISTRIBUZIONE_INIZIALE, RICARICA_INIZIALE, parseDistribuzione, parseRicarica,
+    BUCKET_POOL_SETTEMBRE, CHIAVE_DISTRIBUZIONE, CHIAVE_RICARICA, DISTRIBUZIONE_INIZIALE, RICARICA_INIZIALE, parseDistribuzione, parseRicarica,
 } from '../../src/lib/poolDatabase/regole'
 
 const ADMIN = 'a9572fa1-1824-49b2-b523-ed68ec262702'
 
 async function main() {
     const a = process.argv
-    const esegui = a.includes('--esegui'), spegni = a.includes('--spegni')
+    const esegui = a.includes('--esegui'), spegni = a.includes('--spegni'), forza = a.includes('--forza')
     const json = a.includes('--json') ? a[a.indexOf('--json') + 1] : null
     const chiavi = a.includes('--solo-distribuzione') ? [CHIAVE_DISTRIBUZIONE]
         : a.includes('--solo-ricarica') ? [CHIAVE_RICARICA] : [CHIAVE_DISTRIBUZIONE, CHIAVE_RICARICA]
@@ -37,6 +42,25 @@ async function main() {
         const letto = parse(valore)
         // Il CRM legge ESATTAMENTE quello che scriviamo? Un campo fuori misura lo spegnerebbe.
         if (voluto.attivo === true && !letto.attivo) throw new Error(`${k}: valore non valido, il CRM lo leggerebbe spento: ${valore}`)
+        if (letto.attivo && letto.pool.some(p => p.bucket === BUCKET_POOL_SETTEMBRE)) {
+            const [prenotato] = await db.select({ id: leads.id }).from(leads)
+                .innerJoin(users, eq(users.id, leads.assignedToId))
+                .where(and(
+                    eq(leads.companyId, 'fenice'),
+                    eq(leads.launchBucket, BUCKET_POOL_SETTEMBRE),
+                    like(leads.intakeBatch, 'DATABASE\\_POOL\\_BOT\\_%'),
+                    eq(users.isBot, true),
+                )).limit(1)
+            if (!prenotato) {
+                const msg = `${k}: nessun lead di ${BUCKET_POOL_SETTEMBRE} e' ancora prenotato per il bot (intakeBatch DATABASE_POOL_BOT_*): accenderla darebbe ai GDO anche la parte del bot.`
+                if (!forza) {
+                    console.log(`BLOCCATO: ${msg} Prima la prenotazione del bot, oppure --forza.`)
+                    if (esegui) process.exitCode = 2
+                    continue
+                }
+                console.log(`ATTENZIONE (--forza): ${msg}`)
+            }
+        }
         console.log(`${k}\n  oggi:   ${oggi?.value ?? '(assente = spenta)'}\n  scrivo: ${valore}\n  letto:  ${JSON.stringify(letto)}`)
         if (esegui) {
             await db.insert(appSettings).values({ key: k, value: valore, updatedBy: ADMIN, updatedAt: new Date(), companyId: 'fenice' })

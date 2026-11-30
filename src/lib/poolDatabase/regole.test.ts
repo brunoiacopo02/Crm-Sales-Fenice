@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
     BUCKET_POOL_3NR, BUCKET_POOL_SETTEMBRE, DISTRIBUZIONE_INIZIALE, DISTRIBUZIONE_SPENTA, RICARICA_INIZIALE, RICARICA_SPENTA,
     chiaveTelefono, deveRicaricare, esclusioniExtraPerMese, etichettaPoolPerGdo, parseDistribuzione, parseRicarica,
-    passoContatore, pescaCompensata, pianoPool3nr, type SchedaScartata3nr,
+    TURNO_GDO, nelTurno, passoContatore, pescaCompensata, pianoPool3nr, type SchedaScartata3nr,
 } from './regole'
 import { funnelLeggibile, funnelPerGdo } from '@/lib/diretta/funnel'
 
@@ -65,6 +65,8 @@ test('Pool 2: una scheda per telefono, salta Chiuso, prova, senza telefono; FIFO
     assert.equal(ab.acContactId, '77')
     assert.equal(ab.email, 'b@x.it')
     assert.equal(ab.name, 'Nome b')
+    // Telefono nella forma normalizzata, come il Pool 1.
+    assert.equal(ab.phone, '3331111111')
 })
 
 test('Pool 2: idempotente, telefoni e contatti AC già nel bucket non si ricreano', () => {
@@ -187,4 +189,35 @@ test('distribuzione 3 → 5: un pool vuoto, il lead che manca si prende dall\'al
     assert.deepEqual(conta(await pescaCompensata(DIS, true, poolFinti({ P1: 50, P2: 0 }).pesca)), { P1: 2, P2: 0 })
     assert.deepEqual(conta(await pescaCompensata(DIS, true, poolFinti({ P1: 0, P2: 50 }).pesca)), { P1: 0, P2: 2 })
     assert.deepEqual(conta(await pescaCompensata(DIS, false, poolFinti({ P1: 0, P2: 50 }).pesca)), { P1: 0, P2: 1 })
+})
+
+test('turno GDO: lun-sab 13:30-20:00 ora di Roma, ora legale compresa', () => {
+    // Martedì 1/12/2026 (ora solare, UTC+1)
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T12:29:00Z')), false) // 13:29
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T12:30:00Z')), true)  // 13:30
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T18:59:00Z')), true)  // 19:59
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T19:00:00Z')), false) // 20:00
+    // Sabato 5/12 sì, domenica 6/12 no
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-05T15:00:00Z')), true)
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-06T15:00:00Z')), false)
+    // Giugno (ora legale, UTC+2): 13:30 Roma = 11:30 UTC
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-06-02T11:30:00Z')), true)
+    assert.equal(nelTurno(TURNO_GDO, new Date('2026-06-02T11:29:00Z')), false)
+})
+
+test('ricarica: turno da impostazione, default lun-sab 13:30-20:00, turno sbagliato = spenta', () => {
+    assert.deepEqual(parseRicarica('{"attivo":true,"pool":[{"bucket":"DB_2026_09","n":10}]}').turno, TURNO_GDO)
+    const t = parseRicarica('{"attivo":true,"pool":[{"bucket":"DB_2026_09","n":10}],"turno":{"giorni":[1,2,3,4,5],"da":"09:00","a":"18:00"}}')
+    assert.deepEqual(t.turno, { giorni: [1, 2, 3, 4, 5], da: '09:00', a: '18:00' })
+    assert.equal(t.attivo, true)
+    assert.equal(parseRicarica('{"attivo":true,"pool":[],"turno":{"giorni":[8],"da":"09:00","a":"18:00"}}').attivo, false)
+    assert.equal(parseRicarica('{"attivo":true,"pool":[],"turno":{"giorni":[1],"da":"20:00","a":"13:30"}}').attivo, false)
+    assert.equal(parseRicarica('{"attivo":true,"pool":[],"turno":{"giorni":[1],"da":"9:00","a":"18:00"}}').attivo, false)
+})
+
+test('deveRicaricare: fuori turno mai, anche a zero lead', () => {
+    const imp = RICARICA_INIZIALE
+    assert.equal(deveRicaricare({ impostazione: imp, daChiamare: 0, ultimaRicarica: null, ora: new Date('2026-12-01T10:00:00Z') }), false) // 11:00
+    assert.equal(deveRicaricare({ impostazione: imp, daChiamare: 0, ultimaRicarica: null, ora: new Date('2026-12-06T15:00:00Z') }), false) // domenica
+    assert.equal(deveRicaricare({ impostazione: imp, daChiamare: 0, ultimaRicarica: null, ora: new Date('2026-12-07T15:00:00Z') }), true)  // lunedì 16:00
 })

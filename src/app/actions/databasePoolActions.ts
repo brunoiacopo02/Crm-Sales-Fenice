@@ -6,7 +6,7 @@ import { and, eq, isNull, sql, inArray, asc } from "drizzle-orm"
 import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
 import { currentTenant, assertSalesArea, assertSingleCompany, type TenantContext } from "@/lib/tenancy"
-import { pickAndAssignBuckets, AC_KEY } from "@/lib/launchPoolShared"
+import { pickAndAssignBuckets, pescabileDaPoolSql, AC_KEY } from "@/lib/launchPoolShared"
 import {
     CLIENT_LIST_NAMES_NORMALIZED, CLIENT_TAG_NAMES_NORMALIZED, DB_POOL_COMPANY, eseguiSyncMese, reportVuoto,
     type DatabaseSyncReport,
@@ -107,7 +107,8 @@ export async function getDatabasePoolStats(): Promise<DatabasePoolRow[] | null> 
             bucket: leads.launchBucket,
             totale: sql<number>`count(*)::int`,
             assegnati: sql<number>`count(*) FILTER (WHERE ${leads.assignedToId} IS NOT NULL)::int`,
-            disponibili: sql<number>`count(*) FILTER (WHERE ${leads.assignedToId} IS NULL)::int`,
+            // Pescabili davvero: come pickAndAssignBuckets (NEW, mai chiamati, non a senso unico).
+            disponibili: sql<number>`count(*) FILTER (WHERE ${leads.assignedToId} IS NULL AND ${pescabileDaPoolSql()})::int`,
             chiamati: sql<number>`count(*) FILTER (WHERE ${leads.callCount} >= 1)::int`,
             fissati: sql<number>`count(*) FILTER (WHERE ${leads.appointmentCreatedAt} IS NOT NULL)::int`,
             confermati: sql<number>`count(*) FILTER (WHERE ${leads.confirmationsOutcome} = 'confermato')::int`,

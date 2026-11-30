@@ -16,6 +16,7 @@
 // Ogni operazione lascia una riga in "regiaOperazioni" con prima e dopo dei
 // campi toccati, da cui si annulla.
 
+import { dopoRidatoAlGdo } from '@/lib/poolDatabase/assegnaPool'
 import crypto from 'node:crypto'
 import { unstable_cache } from 'next/cache'
 import { and, asc, desc, eq, gte, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm'
@@ -502,6 +503,9 @@ export async function eseguiMassa(r: RichiestaMassa, confermati: VocePiano[], ad
         const { piano, righe } = await pianificaMassa({ ...r, ids: [...voluto.keys()], filtri: null, quanti: null }, persone, tx, true)
         const saltati: VoceEsclusa[] = [...piano.esclusi]
         const log: VoceLog[] = []
+        // Ridati tolti al bot e dati a un GDO: dopo la transazione contano per la
+        // distribuzione dei pool database, come i ridati del bot (titolare 30/11/2026).
+        const ridatiAGdo: Array<{ leadId: string; gdoId: string }> = []
         let i = 0
         for (const v of piano.inclusi) {
             const l = righe.get(v.id)!
@@ -524,6 +528,7 @@ export async function eseguiMassa(r: RichiestaMassa, confermati: VocePiano[], ad
                     metadata: { reason: 'regia_admin', motivo: 'regia_lead', botNote: null, fromBot: l.assignedToId, toGdo: a, toAssigneeId: a, fromAssigneeId: l.assignedToId, posizione: r.posizione, adminId },
                 })
                 dopo = { assignedToId: a, status: 'NEW', callCount: 0, recallDate: null, recallNote: null, recallMissedAt: null, scortaStato: stato, scortaDal: stato === 'scorta' ? ts.toISOString() : null, assignedAt: l.assignedAt?.toISOString() ?? ts.toISOString() }
+                if (a) ridatiAGdo.push({ leadId: l.id, gdoId: a })
             } else if (r.tipo === 'sposta') {
                 // Fra GDO o dai senza assegnatario: come ridistribuzione-*. updatedAt intatto.
                 await tx.update(leads).set({ assignedToId: a, assignedAt: sql`COALESCE(${leads.assignedAt}, ${ts})`, version: sql`${leads.version} + 1` }).where(eq(leads.id, l.id))
@@ -563,20 +568,31 @@ export async function eseguiMassa(r: RichiestaMassa, confermati: VocePiano[], ad
             }
             log.push({ id: l.id, nome: l.name, prima: soloChiavi(prima, dopo), dopo: { ...dopo, ...guardia(l, dopo) } })
         }
-        if (log.length === 0) return { operazioneId: null, fatti: 0, saltati }
+        if (log.length === 0) return { operazioneId: null, fatti: 0, saltati, ridatiAGdo: [] as typeof ridatiAGdo }
         const descrizione = descriviMassa(r, log.length, persone, piano.perDestinatario)
         const operazioneId = await registraOperazione(tx, adminId, r.tipo, descrizione, {
             lead: log, gdo: [],
             extra: { sorgente: r.sorgente, destinatari: r.destinatari, posizione: r.posizione, motivo: r.motivo || null, saltati },
         })
-        return { operazioneId, fatti: log.length, saltati }
+        return { operazioneId, fatti: log.length, saltati, ridatiAGdo }
     })
 
-    if (r.tipo === 'al_bot' && risultato.operazioneId && risultato.fatti > 0) {
-        const push = await spingiAlBot(confermati.map(v => v.id), risultato.operazioneId, bot!.id)
-        return { ...risultato, push }
+    // Distribuzione dei pool database: DOPO la transazione, mai bloccante
+    // (dopoRidatoAlGdo non lancia e salta chi non ha il flag Ridati).
+    const { ridatiAGdo, ...esitoMassa } = risultato
+    for (const x of ridatiAGdo) {
+        try {
+            await dopoRidatoAlGdo(x.gdoId, x.leadId)
+        } catch (e) {
+            console.error('[regia] distribuzione pool dopo ridato fallita', x, e)
+        }
     }
-    return risultato
+
+    if (r.tipo === 'al_bot' && esitoMassa.operazioneId && esitoMassa.fatti > 0) {
+        const push = await spingiAlBot(confermati.map(v => v.id), esitoMassa.operazioneId, bot!.id)
+        return { ...esitoMassa, push }
+    }
+    return esitoMassa
 }
 
 /** I campi di `prima` che l'operazione ha toccato. */

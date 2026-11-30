@@ -21,6 +21,7 @@ import { db } from '@/db'
 import { appSettings, launchPools, leadEvents, leads, users } from '@/db/schema'
 import { isTeamMember } from '@/lib/diretta/config'
 import { leadDelMondoDiAccount } from '@/lib/prova/sql'
+import { pescabileDaPoolSql } from '@/lib/launchPoolShared'
 import {
     CHIAVE_DISTRIBUZIONE, CHIAVE_RICARICA, deveRicaricare, parseDistribuzione, parseRicarica, pescaCompensata,
     type ImpostazioneDistribuzione, type ImpostazioneRicarica,
@@ -87,6 +88,10 @@ export async function assegnaDaPool(tx: Tx, p: {
             eq(leads.launchBucket, p.bucket),
             isNull(leads.assignedToId),
             eq(leads.isTest, false),
+            // Solo lead da lavorare: nei bucket vecchi ci sono anche scartati e
+            // appuntamenti senza assegnatario, che non vanno ridati a nessuno.
+            // e non di un'infornata a senso unico (BATCH_SENSO_UNICO).
+            pescabileDaPoolSql(),
         ))
         .orderBy(asc(leads.createdAt), asc(leads.id))
         .limit(p.n)
@@ -104,7 +109,7 @@ export async function assegnaDaPool(tx: Tx, p: {
             lancioPool: null,
             updatedAt: quando,
             version: sql`${leads.version} + 1`,
-        }).where(and(eq(leads.id, presi[i].id), isNull(leads.assignedToId))).returning({ id: leads.id })
+        }).where(and(eq(leads.id, presi[i].id), isNull(leads.assignedToId), pescabileDaPoolSql())).returning({ id: leads.id })
         if (res.length) fatti.push(presi[i].id)
     }
     if (fatti.length === 0) return []
@@ -127,13 +132,20 @@ export async function assegnaDaPool(tx: Tx, p: {
     return fatti
 }
 
-/** Il GDO può ricevere lead dei pool? Squadra vera: GDO attivo, non bot, non prova, con un nome. */
+/**
+ * Il GDO può ricevere lead dei pool? Squadra vera (GDO attivo, non bot, non
+ * prova, con un nome) E nel giro dei ridati (`botReturnIntake`, il flag Ridati
+ * di /gestione): al 30/11/2026 sono 105, 106, 115, 116, 119 (110 rientra quando
+ * gli si riaccendono i rubinetti). Chi ha il flag spento non riceve né la
+ * distribuzione né la ricarica, chiunque metta l'esito.
+ */
 async function gdoDellaSquadra(ex: Esecutore, gdoId: string): Promise<{ scortaAttiva: boolean; ricaricaPoolUltimaAt: Date | null } | null> {
     const [u] = await ex.select({
         role: users.role, isActive: users.isActive, isBot: users.isBot, isTest: users.isTest, firstName: users.firstName,
         companyId: users.companyId, scortaAttiva: users.scortaAttiva, ricaricaPoolUltimaAt: users.ricaricaPoolUltimaAt,
+        botReturnIntake: users.botReturnIntake,
     }).from(users).where(eq(users.id, gdoId)).limit(1)
-    if (!u || u.companyId !== FENICE || !isTeamMember({ ...u, isActive: !!u.isActive })) return null
+    if (!u || u.companyId !== FENICE || !u.botReturnIntake || !isTeamMember({ ...u, isActive: !!u.isActive })) return null
     return { scortaAttiva: u.scortaAttiva, ricaricaPoolUltimaAt: u.ricaricaPoolUltimaAt }
 }
 
@@ -158,16 +170,23 @@ export async function dopoRidatoAlGdo(gdoId: string, ridatoLeadId: string, ora: 
     const esito: EsitoDopoRidato = { resoVisibile: false, scattata: false, assegnati: {} }
     let gdo: Awaited<ReturnType<typeof gdoDellaSquadra>> = null
     try {
-        gdo = await gdoDellaSquadra(db, gdoId)
-        if (!gdo) return esito
-        if (!gdo.scortaAttiva) {
-            const r = await db.update(leads).set({ scortaStato: 'visibile', scortaDal: null })
+        // Sotto lo stesso lock consultivo della riserva ('scorta:'+id): la
+        // lettura dell'interruttore e la scrittura dello stato non si
+        // intrecciano con una classificazione, uno sblocco o un'accensione.
+        gdo = await db.transaction(async (tx) => {
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'scorta:' + gdoId}))`)
+            const g = await gdoDellaSquadra(tx, gdoId)
+            if (!g || g.scortaAttiva) return g
+            const r = await tx.update(leads).set({ scortaStato: 'visibile', scortaDal: null })
                 .where(and(eq(leads.id, ridatoLeadId), eq(leads.assignedToId, gdoId), isNull(leads.scortaStato)))
                 .returning({ id: leads.id })
             esito.resoVisibile = r.length > 0
-        }
+            return g
+        })
     } catch (e) {
         console.error('[pool-ridati] ridato visibile non scritto', { gdoId, ridatoLeadId }, e)
+        // Il contatore va avanti lo stesso.
+        try { gdo = await gdoDellaSquadra(db, gdoId) } catch { gdo = null }
     }
     if (!gdo) return esito
 
