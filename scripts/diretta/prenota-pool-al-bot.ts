@@ -8,13 +8,22 @@
  * Da li' le spinge il cron marketing-coda-bot (src/lib/poolAlBot/poolAlBot.ts).
  *
  * Quanti: la quota del mese = giorni del mese x numeri ammessi al pool x `pool_per_numero`,
- * letti dal file del bot (stessa impostazione e stessa lista dell'arruolamento). Si prenota
- * solo la DIFFERENZA con i gia' prenotati dell'infornata: quando entra un numero (lo 0042) si
- * aggiorna l'impostazione del bot, si rifa' il file e si rilancia questo script.
+ * letti dal file del bot (stessa impostazione e stessa lista dell'arruolamento; il file vale
+ * 24 ore e i numeri devono venire da `pool_numeri`). Si prenota solo la DIFFERENZA con i gia'
+ * prenotati dell'infornata. Dicembre, 6 numeri (0047, 2245, 2508, 3199, 8061, 8718; il 3199 e'
+ * di nuovo nelle aperture dal 30/11): 31 x 6 x 5 = 930.
+ *
+ * A META' MESE (entra lo 0042): si aggiunge a `pool_numeri`, si rifa' il file e si rilancia con
+ * `--da-giorno=AAAA-MM-GG` (il primo giorno in cui il numero apre): la quota si calcola sui
+ * soli giorni rimasti (es. dal 7/12: 25 x 7 x 5 = 875) e si confronta con i prenotati ANCORA
+ * IN ATTESA, cosi' si aggiunge solo cio' che manca (circa 25 x 5 = 125) e non di piu'.
  *
  *   node --import tsx --env-file=.env.local scripts/diretta/prenota-pool-al-bot.ts \
  *        --telefoni=telefoni-risposto-set-ott.json --bucket=DB_2026_09 --batch=DATABASE_POOL_BOT_202612 \
- *        [--quota=930] [--esegui]
+ *        [--da-giorno=2026-12-07] [--quota=930] [--esegui]
+ *
+ * ORDINE DI RILASCIO (revisione 30/11/2026): deploy del bot v1.19 verificato, impostazioni
+ * `pool_*` nel bot, file dei telefoni, prenotazione, e solo per ULTIMO `pool_al_bot` nel CRM.
  *
  * RILASCIO (fine mese o per annullare): i prenotati dell'infornata mai aperti dal bot tornano
  * nel pool dei GDO (senza assegnatario ne' infornata).
@@ -36,7 +45,8 @@ import { chiave10Sql } from '../../src/lib/marketingQueue/telefonoSql'
 import { accountBotFenice } from '../../src/lib/marketingQueue/databaseAlBot'
 import { prenotatiMaiAperti } from '../../src/lib/poolAlBot/poolAlBot'
 import {
-    EVENTO_POOL_BOT_RILASCIATO, VIA_PRENOTAZIONE, daPrenotare, eBatchPoolBot, giorniDelMeseBatch, leggiFileTelefoniBot, quotaDelMese,
+    EVENTO_POOL_BOT_RILASCIATO, VIA_PRENOTAZIONE, daPrenotare, eBatchPoolBot, giorniDelMeseBatch, giorniRimastiBatch, leggiFileTelefoniBot,
+    problemaFile, quotaDelMese,
 } from '../../src/lib/poolAlBot/regole'
 
 const FENICE = 'fenice'
@@ -65,16 +75,21 @@ async function main() {
 
     // La quota del mese.
     const file = leggiFileTelefoniBot(JSON.parse(fs.readFileSync(fileTelefoni, 'utf8')))
-    const giorni = giorniDelMeseBatch(batch)
+    const problema = problemaFile(file, { nowMs: Date.now(), origineAttesa: arg('origine-attesa') ?? 'pool_numeri' })
+    if (problema) throw new Error(problema)
+    const daGiorno = arg('da-giorno')
+    const giorni = daGiorno ? giorniRimastiBatch(batch, daGiorno) : giorniDelMeseBatch(batch)
     const quotaCalcolata = quotaDelMese({ giorni, numeri: file.numeri.length, perNumero: file.perNumero })
     const quota = arg('quota') ? Number(arg('quota')) : quotaCalcolata
     if (!Number.isInteger(quota) || quota < 0) throw new Error('--quota non valida')
-    console.log(`Quota ${batch}: ${giorni} giorni x ${file.numeri.length} numeri x ${file.perNumero} = ${quotaCalcolata}${arg('quota') ? ` (forzata a ${quota})` : ''}`)
+    console.log(`Quota ${batch}${daGiorno ? ` dal ${daGiorno}` : ''}: ${giorni} giorni x ${file.numeri.length} numeri x ${file.perNumero} = ${quotaCalcolata}${arg('quota') ? ` (forzata a ${quota})` : ''}`)
     console.log(`  numeri: ${file.numeri.join(', ') || '(nessuno)'}`)
     if (quota === 0) throw new Error('quota 0: imposta `pool_per_numero` (e `pool_numeri`) nel bot e rifai il file, oppure passa --quota')
 
-    const [{ n: giaPrenotati }] = await db.select({ n: sql<number>`COUNT(*)::int` }).from(leads)
-        .where(and(eq(leads.companyId, FENICE), eq(leads.intakeBatch, batch)))
+    // Al primo lancio contano tutti i prenotati del mese; con --da-giorno solo quelli ancora in attesa.
+    const giaPrenotati = daGiorno
+        ? (await prenotatiMaiAperti(batch, bot)).length
+        : (await db.select({ n: sql<number>`COUNT(*)::int` }).from(leads).where(and(eq(leads.companyId, FENICE), eq(leads.intakeBatch, batch))))[0].n
 
     // I lead del bucket non assegnati, filtrati sui telefoni del bot, nell'ordine del file.
     const ordine = new Map(file.telefoni.map((k, i) => [k, i]))
@@ -115,7 +130,7 @@ async function main() {
     for (const m of fuori.values()) motivi[m] = (motivi[m] ?? 0) + 1
     console.log(`Telefoni nel file ${file.telefoni.length}; lead liberi del bucket ${liberi.length}; persone in comune ${chiavi.length}`)
     console.log(`Esclusi ${fuori.size}: ${JSON.stringify(motivi)}`)
-    console.log(`Gia' prenotati in ${batch}: ${giaPrenotati}. Da prenotare adesso: ${quanti} (idonei ${scelti.length})`)
+    console.log(`${daGiorno ? 'Prenotati ancora in attesa' : 'Gia\' prenotati'} in ${batch}: ${giaPrenotati}. Da prenotare adesso: ${quanti} (idonei ${scelti.length})`)
     for (const l of daFare.slice(0, 10)) console.log(`  ${l.id.slice(0, 8)} ${l.name ?? ''} ${l.phone ?? ''}`)
     if (!esegui) { console.log('\nProva a vuoto: nessuna scrittura. --esegui per scrivere.'); return }
     if (daFare.length === 0) { console.log('Niente da prenotare.'); return }
@@ -126,6 +141,13 @@ async function main() {
     fs.writeFileSync(fileRipristino, JSON.stringify({ creato: ora.toISOString(), batch, bucket, ids: daFare.map((l) => l.id) }, null, 1))
     console.log(`File (ripristino: --rilascia --batch=${batch}): ${fileRipristino}`)
 
+    // La posizione (chi ha risposto piu' di recente prima) e' l'ordine della spinta; un
+    // secondo lancio continua dopo l'ultima posizione gia' usata.
+    const [{ ultima }] = await db.select({ ultima: sql<number>`COALESCE(MAX((${leadEvents.metadata}->>'posizione')::int), 0)` }).from(leadEvents)
+        .where(and(eq(leadEvents.companyId, FENICE), eq(leadEvents.eventType, 'ASSIGNED'),
+            sql`${leadEvents.metadata}->>'via' = ${VIA_PRENOTAZIONE}`, sql`${leadEvents.metadata}->>'intakeBatch' = ${batch}`,
+            sql`${leadEvents.metadata}->>'posizione' ~ '^[0-9]+$'`))
+    const posizioneDi = new Map(daFare.map((l, i) => [l.id, Number(ultima) + i + 1]))
     let prenotati = 0
     for (let i = 0; i < daFare.length; i += 200) {
         const ids = daFare.slice(i, i + 200).map((l) => l.id)
@@ -140,7 +162,7 @@ async function main() {
                 await tx.insert(leadEvents).values(presi.map(({ id }) => ({
                     id: crypto.randomUUID(), leadId: id, eventType: 'ASSIGNED' as const, userId: bot.id, timestamp: ora,
                     metadata: {
-                        via: VIA_PRENOTAZIONE, source: 'launch_pool', bucket, intakeBatch: batch, assignedToUser: bot.id,
+                        via: VIA_PRENOTAZIONE, source: 'launch_pool', bucket, intakeBatch: batch, assignedToUser: bot.id, posizione: posizioneDi.get(id),
                         motivo: 'Titolare 30/11/2026: parte del pool riservata al bot (chi aveva gia\' risposto), in attesa di apertura',
                     },
                     companyId: FENICE,

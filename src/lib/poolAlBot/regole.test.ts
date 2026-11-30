@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-    CONFIG_POOL_SPENTO, SCAGLIONE_POOL_DEFAULT, azionePool, daPrenotare, eBatchPoolBot, giorniDelMeseBatch, leggiFileTelefoniBot,
-    parseConfigPoolAlBot, quotaDelMese,
+    CONFIG_POOL_SPENTO, SCAGLIONE_POOL_DEFAULT, SPINTA_DEL_LEAD_SQL, azionePool, daPrenotare, eBatchPoolBot, giorniDelMeseBatch,
+    giorniRimastiBatch, leggiFileTelefoniBot, parseConfigPoolAlBot, problemaFile, quotaDelMese,
 } from './regole'
 import { azioneDaPush } from '@/lib/marketingQueue/database'
 import { BATCH_SENSO_UNICO, BATCH_ESCLUSI_DAI_KPI, BATCH_FREDDI } from '@/lib/intakeBatch'
@@ -60,12 +60,42 @@ test('file del bot: telefoni nelle due forme, quota e numeri', () => {
         quota: { perNumero: 5, numeri: [{ numero: 'whatsapp:+393520158061', highOggi: true }, 'whatsapp:+393522018718'] },
         telefoni: [{ telefono: '3331234567', ultimaRisposta: 'x' }, '+39 333 765 4321', '3331234567', 'abc'],
     })
-    assert.deepEqual(f, { telefoni: ['3331234567', '3337654321'], perNumero: 5, numeri: ['whatsapp:+393520158061', 'whatsapp:+393522018718'] })
+    assert.deepEqual(f, {
+        telefoni: ['3331234567', '3337654321'], perNumero: 5, numeri: ['whatsapp:+393520158061', 'whatsapp:+393522018718'],
+        generatoIl: null, origineNumeri: null,
+    })
     assert.throws(() => leggiFileTelefoniBot({}))
 })
 
-test('risposta del bot: aperto, rilascio al pool, salta solo lui, ferma il giro', () => {
-    const a = (result: string, motivo?: string) => azionePool(azioneDaPush({ result, motivo }))
+test('quota a meta\' mese: giorni rimasti, compreso il giorno di partenza', () => {
+    assert.equal(giorniRimastiBatch('DATABASE_POOL_BOT_202612', '2026-12-01'), 31)
+    assert.equal(giorniRimastiBatch('DATABASE_POOL_BOT_202612', '2026-12-07'), 25)
+    assert.equal(giorniRimastiBatch('DATABASE_POOL_BOT_202612', '2026-12-31'), 1)
+    assert.throws(() => giorniRimastiBatch('DATABASE_POOL_BOT_202612', '2027-01-02'))
+    assert.throws(() => giorniRimastiBatch('DATABASE_POOL_BOT_202612', '2026-12-32'))
+    // Dal 7/12 con lo 0042: 25 x 7 x 5 = 875, contro i ~750 ancora in attesa → 125 in piu'.
+    assert.equal(daPrenotare({ quota: quotaDelMese({ giorni: 25, numeri: 7, perNumero: 5 }), giaPrenotati: 750, disponibili: 5000 }), 125)
+})
+
+test('file del bot: non piu\' vecchio di 24 ore e con i numeri da pool_numeri', () => {
+    const ora = Date.parse('2026-12-01T10:00:00Z')
+    const f = { telefoni: [], perNumero: 5, numeri: [], generatoIl: '2026-12-01T08:00:00Z', origineNumeri: 'pool_numeri' }
+    assert.equal(problemaFile(f, { nowMs: ora, origineAttesa: 'pool_numeri' }), null)
+    assert.match(problemaFile({ ...f, generatoIl: '2026-11-30T08:00:00Z' }, { nowMs: ora, origineAttesa: 'pool_numeri' })!, /vecchio/)
+    assert.match(problemaFile({ ...f, generatoIl: null }, { nowMs: ora, origineAttesa: 'pool_numeri' })!, /data/)
+    assert.match(problemaFile({ ...f, origineNumeri: 'tutti i numeri con tetto > 0' }, { nowMs: ora, origineAttesa: 'pool_numeri' })!, /pool_numeri/)
+})
+
+test('spinte che contano per il tetto: solo quelle per colpa del lead', () => {
+    assert.match(SPINTA_DEL_LEAD_SQL, /database_chat_attiva/)
+    assert.match(SPINTA_DEL_LEAD_SQL, /http_error/)
+    assert.doesNotMatch(SPINTA_DEL_LEAD_SQL, /database_non_aperto/)
+})
+
+test('risposta del bot: aperto, rilascio al pool, chiuso a senso unico, salta solo lui, ferma il giro', () => {
+    const a = (result: string, motivo?: string, dettaglio?: string) => azionePool(azioneDaPush({ result, motivo }), dettaglio)
+    assert.equal(a('not_accepted', 'database_chat_esistente', 'gia_aperta_dal_database'), 'chiudi')
+    assert.equal(a('not_accepted', 'database_chat_esistente', 'opt_out'), 'rilascia')
     assert.equal(a('sent'), 'aperto')
     assert.equal(a('duplicate'), 'aperto')
     assert.equal(a('not_accepted', 'apertura_non_partita'), 'aperto')

@@ -170,6 +170,16 @@ export async function GET(req: Request) {
         return new NextResponse('Unauthorized', { status: 401 })
     }
     if (!secret) return NextResponse.json({ error: 'CRON_SECRET non impostata' }, { status: 500 })
+    // Parte del pool database riservata al bot (titolare 30/11/2026): PRIMA degli altri due
+    // giri, cosi' un timeout della coda o dei database del marketing non la salta sempre.
+    // Giro a parte, SPENTO salvo `appSettings.pool_al_bot`; un suo errore non tocca gli altri.
+    let pool: Awaited<ReturnType<typeof eseguiPoolAlBot>> | { ok: false; error: string }
+    try {
+        pool = await eseguiPoolAlBot()
+    } catch (e) {
+        console.error('[pool-al-bot] giro fallito', e)
+        pool = { ok: false, error: e instanceof Error ? e.message : 'errore' }
+    }
     const esito = await eseguiCodaAlBot()
     // Lead di database (PO 10/11/2026): giro a parte, SPENTO salvo MKT_DATABASE_BOT=on.
     // Un suo errore non tocca l'esito della coda ordinaria.
@@ -179,15 +189,6 @@ export async function GET(req: Request) {
     } catch (e) {
         console.error('[database-al-bot] giro fallito', e)
         database = { ok: false, error: e instanceof Error ? e.message : 'errore' }
-    }
-    // Parte del pool database riservata al bot (titolare 30/11/2026): giro a parte, SPENTO
-    // salvo `appSettings.pool_al_bot`. Dopo il marketing; un suo errore non tocca gli altri.
-    let pool: Awaited<ReturnType<typeof eseguiPoolAlBot>>
-    try {
-        pool = await eseguiPoolAlBot()
-    } catch (e) {
-        console.error('[pool-al-bot] giro fallito', e)
-        pool = { ok: false, error: e instanceof Error ? e.message : 'errore' }
     }
     return NextResponse.json({ ...esito, database, pool }, { status: esito.ok ? 200 : 500 })
 }

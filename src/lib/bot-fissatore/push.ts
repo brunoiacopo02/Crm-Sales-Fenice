@@ -30,7 +30,7 @@ type PushResult =
     | { result: 'sent'; status: number; urlHost?: string; tentativi?: number }
     /** 2xx con `accettato:false` (PO 29/10/2026): il bot non ha preso il lead. `gestione`
      *  dice dove è finito (ridato ai GDO, chiuso come numero non valido, lasciato). */
-    | { result: 'not_accepted'; status: number; motivo: string; gestione?: EsitoRifiuto | 'errore'; urlHost?: string; tentativi?: number }
+    | { result: 'not_accepted'; status: number; motivo: string; dettaglio?: string; gestione?: EsitoRifiuto | 'errore'; urlHost?: string; tentativi?: number }
     /** Il fornitore lo aveva gia': risposta a un nostro ritento. Ne' nuovo ne' scarto. */
     | { result: 'duplicate'; status: number; urlHost?: string; tentativi: number }
     | { result: 'http_error'; status: number; urlHost?: string; tentativi?: number }
@@ -268,7 +268,10 @@ export async function pushLeadToBot(payload: BotIntakePayload): Promise<PushResu
                 if (rifiuto && payload.database === true) {
                     // Lead di database (contratto v1.17): il rifiuto lo gestisce il giro
                     // database (src/lib/marketingQueue/databaseAlBot.ts), MAI ridato ai GDO.
-                    meta = { result: 'not_accepted', status: res.status, motivo: rifiuto.motivo, urlHost, tentativi };
+                    meta = {
+                        result: 'not_accepted', status: res.status, motivo: rifiuto.motivo,
+                        ...(rifiuto.dettaglio ? { dettaglio: rifiuto.dettaglio } : {}), urlHost, tentativi,
+                    };
                     break;
                 }
                 if (rifiuto) {

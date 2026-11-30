@@ -15,6 +15,10 @@
 // spinta in piu' all'ora quando la quota e' piena, nessun conteggio doppio che possa
 // divergere da quello vero.
 //
+// ORDINE DI RILASCIO (revisione 30/11/2026): `pool_al_bot` nel CRM si accende SOLO dopo il
+// deploy del bot v1.19 verificato. Un bot vecchio ignorerebbe `pool` e aprirebbe questi
+// lead come database del marketing, con i tetti e i numeri del marketing.
+//
 // Modulo puro (testato in regole.test.ts).
 
 import type { AzioneDatabase } from '@/lib/marketingQueue/database'
@@ -86,9 +90,41 @@ export function quotaDelMese(i: { giorni: number; numeri: number; perNumero: num
     return Math.max(0, Math.trunc(i.giorni)) * Math.max(0, Math.trunc(i.numeri)) * Math.max(0, Math.trunc(i.perNumero))
 }
 
-/** Quanti prenotarne adesso: solo la differenza fra la quota e i gia' prenotati del mese. */
+/**
+ * Giorni dal giorno `daGiorno` (AAAA-MM-GG, compreso) alla fine del mese dell'infornata.
+ * Serve al secondo lancio di meta' mese (entra lo 0042): la quota si calcola sui soli
+ * giorni rimasti e si confronta con i prenotati ancora IN ATTESA, non con tutti.
+ */
+export function giorniRimastiBatch(batch: string, daGiorno: string): number {
+    const giorni = giorniDelMeseBatch(batch)
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(daGiorno)
+    if (!m || `${m[1]}${m[2]}` !== batch.slice(-6)) throw new Error(`--da-giorno ${daGiorno} non e' nel mese di ${batch}`)
+    const g = Number(m[3])
+    if (g < 1 || g > giorni) throw new Error(`--da-giorno ${daGiorno} non valido`)
+    return giorni - g + 1
+}
+
+/**
+ * Quanti prenotarne adesso: la differenza fra la quota e i prenotati che contano (tutti
+ * quelli del mese al primo lancio; quelli ancora in attesa di apertura con `--da-giorno`).
+ */
 export function daPrenotare(i: { quota: number; giaPrenotati: number; disponibili: number }): number {
     return Math.max(0, Math.min(i.quota - i.giaPrenotati, i.disponibili))
+}
+
+/** Il file del bot vale 24 ore: i numeri ammessi e la quota cambiano. */
+export const VALIDITA_FILE_MS = 24 * 3600_000
+
+/**
+ * Il file si puo' usare? Non piu' vecchio di 24 ore e con i numeri presi dalla lista che ci
+ * si aspetta (`pool_numeri`: e' quella che tiene fuori lo 0042). null = va bene.
+ */
+export function problemaFile(f: FileTelefoniBot, i: { nowMs: number; origineAttesa: string }): string | null {
+    const t = f.generatoIl ? Date.parse(f.generatoIl) : NaN
+    if (Number.isNaN(t)) return 'file senza data di generazione'
+    if (i.nowMs - t > VALIDITA_FILE_MS) return `file vecchio (${f.generatoIl}): rifallo dal bot`
+    if (f.origineNumeri !== i.origineAttesa) return `numeri presi da "${f.origineNumeri ?? '?'}", attesi da "${i.origineAttesa}": imposta pool_numeri nel bot e rifai il file`
+    return null
 }
 
 /**
@@ -99,11 +135,13 @@ export interface FileTelefoniBot {
     telefoni: string[]
     perNumero: number
     numeri: string[]
+    generatoIl: string | null
+    origineNumeri: string | null
 }
 
 export function leggiFileTelefoniBot(raw: unknown): FileTelefoniBot {
     if (!raw || typeof raw !== 'object') throw new Error('file dei telefoni illeggibile')
-    const o = raw as { telefoni?: unknown; quota?: { perNumero?: unknown; numeri?: unknown } }
+    const o = raw as { telefoni?: unknown; generatoIl?: unknown; quota?: { perNumero?: unknown; numeri?: unknown; origineNumeri?: unknown } }
     if (!Array.isArray(o.telefoni)) throw new Error('file dei telefoni senza `telefoni`')
     const telefoni: string[] = []
     for (const t of o.telefoni) {
@@ -115,7 +153,11 @@ export function leggiFileTelefoniBot(raw: unknown): FileTelefoniBot {
     const numeri = Array.isArray(o.quota?.numeri)
         ? o.quota.numeri.map((n) => (typeof n === 'string' ? n : (n as { numero?: unknown })?.numero)).filter((n): n is string => typeof n === 'string')
         : []
-    return { telefoni: [...new Set(telefoni)], perNumero, numeri }
+    return {
+        telefoni: [...new Set(telefoni)], perNumero, numeri,
+        generatoIl: typeof o.generatoIl === 'string' ? o.generatoIl : null,
+        origineNumeri: typeof o.quota?.origineNumeri === 'string' ? o.quota.origineNumeri : null,
+    }
 }
 
 /**
@@ -128,10 +170,24 @@ export function leggiFileTelefoniBot(raw: unknown): FileTelefoniBot {
  * - `salta`: non adesso solo per lui (chat ancora viva, errore suo) → si riprova a un altro giro;
  * - `ferma`: non adesso per tutti (quota del giorno piena, fuori fascia, pool spento) → il giro si ferma.
  */
-export type AzionePool = 'aperto' | 'rilascia' | 'salta' | 'ferma'
+export type AzionePool = 'aperto' | 'rilascia' | 'chiudi' | 'salta' | 'ferma'
 
-export function azionePool(a: AzioneDatabase): AzionePool {
+/**
+ * Il bot non lo apre perche' la persona ha GIA' una chat del giro database (revisione
+ * 30/11/2026): la sta lavorando il bot, quindi niente GDO. `chiudi` = REJECTED a senso
+ * unico, come un database del bot che non converte (reassign.ts).
+ */
+export const DETTAGLI_GIA_DEL_BOT = ['gia_aperta_dal_database'] as const
+
+export function azionePool(a: AzioneDatabase, dettaglio?: string | null): AzionePool {
     if (a.tipo === 'assegna') return 'aperto'
-    if (a.tipo === 'definitivo') return 'rilascia'
+    if (a.tipo === 'definitivo') return (DETTAGLI_GIA_DEL_BOT as readonly string[]).includes(dettaglio ?? '') ? 'chiudi' : 'rilascia'
     return a.globale ? 'ferma' : 'salta'
 }
+
+/**
+ * Gli esiti di una spinta che dipendono dal LEAD (chat ancora viva, numero della chat che
+ * oggi non apre, errore suo): solo questi contano per `MAX_SPINTE_POOL`. I "non adesso" che
+ * valgono per tutti (fascia, quota del giorno piena) no. In SQL sul metadata di BOT_PUSHED.
+ */
+export const SPINTA_DEL_LEAD_SQL = `(pe.metadata->>'motivo' IN ('database_chat_attiva', 'arruolamento_fallito') OR pe.metadata->>'result' = 'http_error')`
