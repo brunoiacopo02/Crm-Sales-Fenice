@@ -347,6 +347,12 @@ export function parseRicarica(raw: string | null | undefined): ImpostazioneRicar
     return { attivo: v.attivo === true, soglia, pool, compensa: v.compensa !== false, intervalloMinuti, turno }
 }
 
+/** Il testo salvato dice attivo=true? Per segnalare nei log un'impostazione accesa che non si legge. */
+export function dichiaraAttivo(raw: string | null | undefined): boolean {
+    if (!raw) return false
+    try { return JSON.parse(raw)?.attivo === true } catch { return false }
+}
+
 /**
  * Serve una ricarica? Accesa, dentro il turno dei GDO, `soglia` o meno lead da chiamare in prima
  * chiamata, e l'ultima ricarica di questo GDO più vecchia dell'intervallo

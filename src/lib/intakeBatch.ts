@@ -61,8 +61,30 @@ export const BATCH_FREDDI: readonly string[] = ['DB_LISTA133_20260915'];
 // Come si applica la regola, nelle due forme che servono.
 // ---------------------------------------------------------------------------
 
-import { sql, and, eq, inArray, isNull, or, not } from 'drizzle-orm';
+import { sql, and, eq, inArray, isNotNull, isNull, or, not } from 'drizzle-orm';
 import { leads } from '@/db/schema';
+
+/**
+ * Predicato SQL: il lead è fuori dal magazzino dei pool, cioè conta come lead
+ * acquisito? Da mettere accanto alla data COALESCE(assignedAt, createdAt).
+ *
+ *  - senza `launchBucket` (evergreen, lanci a pagamento): sempre, come prima;
+ *  - di un pool (/import, database mensili, 3NR): solo da quando qualcuno lo
+ *    lavora davvero, cioè ha un assegnatario E `assignedAt`. `assignedAt` lo
+ *    scrive l'assegnazione a un GDO (pickAndAssignBuckets, assegnaDaPool) e
+ *    l'apertura del bot (evento DATABASE_BOT, poolAlBot.ts); la prenotazione per
+ *    il bot NO. Così la data COALESCE è quella dell'assegnazione o
+ *    dell'apertura, e il lead conta in quel mese, non in quello del sync.
+ *
+ * Titolare 30/11/2026: i 1.302 prenotati per il bot del pool di settembre e
+ * dei 3NR, ancora chiusi, gonfiavano i database di novembre. Prima la regola
+ * (PO 2026-07-20) era solo `assignedToId IS NOT NULL`: sullo storico non
+ * cambia nulla, tutti i lead di pool assegnati avevano già `assignedAt`.
+ */
+export const fuoriDalMagazzinoSql = () => or(
+    isNull(leads.launchBucket),
+    and(isNotNull(leads.assignedToId), isNotNull(leads.assignedAt)),
+)!;
 
 /**
  * Predicato SQL: questo lead conta nei KPI di acquisizione?

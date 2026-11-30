@@ -23,9 +23,10 @@ import { isTeamMember } from '@/lib/diretta/config'
 import { leadDelMondoDiAccount } from '@/lib/prova/sql'
 import { pescabileDaPoolSql } from '@/lib/launchPoolShared'
 import {
-    CHIAVE_DISTRIBUZIONE, CHIAVE_RICARICA, deveRicaricare, parseDistribuzione, parseRicarica, pescaCompensata,
+    CHIAVE_DISTRIBUZIONE, CHIAVE_RICARICA, dichiaraAttivo, parseDistribuzione, parseRicarica, pescaCompensata,
     type ImpostazioneDistribuzione, type ImpostazioneRicarica,
 } from './regole'
+import { eseguiRicarica, type PortaRicarica } from './ricarica'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type Esecutore = typeof db | Tx
@@ -52,8 +53,19 @@ export async function leggiDistribuzione(): Promise<ImpostazioneDistribuzione> {
     return parseDistribuzione(await leggiImpostazione(CHIAVE_DISTRIBUZIONE))
 }
 
+// Una volta per istanza e per valore: l'impostazione dice "attivo" ma non si
+// legge (30/11/2026: turno nel formato nuovo letto da una versione vecchia, la
+// ricarica era spenta senza una riga nei log).
+let illeggibileSegnalata: string | null = null
+
 export async function leggiRicarica(): Promise<ImpostazioneRicarica> {
-    return parseRicarica(await leggiImpostazione(CHIAVE_RICARICA))
+    const raw = await leggiImpostazione(CHIAVE_RICARICA)
+    const imp = parseRicarica(raw)
+    if (!imp.attivo && raw && raw !== illeggibileSegnalata && dichiaraAttivo(raw)) {
+        illeggibileSegnalata = raw
+        console.error(`[ricarica-pool] impostazione ${CHIAVE_RICARICA} con attivo=true ma illeggibile: ricarica SPENTA`, raw)
+    }
+    return imp
 }
 
 // ── Pesca e assegnazione ───────────────────────────────────────────────────
@@ -266,49 +278,39 @@ export async function contaDaChiamareVisibili(ex: Esecutore, companyId: string, 
 export async function ricaricaSeServe(companyId: string, userId: string, daChiamareVisti: number | null, ora: Date = new Date()): Promise<string[]> {
     try {
         if (companyId !== FENICE) return []
+        const porta: PortaRicarica = {
+            impostazione: leggiRicarica,
+            gdo: () => gdoDellaSquadra(db, userId),
+            conta: (riserva) => contaDaChiamareVisibili(db, companyId, userId, riserva),
+            sottoLock: (f) => db.transaction(async (tx) => {
+                await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'scorta:' + userId}))`)
+                return f({
+                    gdo: () => gdoDellaSquadra(tx, userId),
+                    conta: (riserva) => contaDaChiamareVisibili(tx, companyId, userId, riserva),
+                    segnaRicarica: async (quando) => { await tx.update(users).set({ ricaricaPoolUltimaAt: quando }).where(eq(users.id, userId)) },
+                    // Una pesca per pool in un savepoint: un errore su un pool non
+                    // annulla quello che l'altro ha già dato.
+                    pesca: async (bucket, n, daChiamarePrima) => {
+                        try {
+                            return await tx.transaction(sp => assegnaDaPool(sp, {
+                                companyId, bucket, n, gdoId: userId, source: 'ricarica_pool', ora,
+                                meta: { daChiamarePrima },
+                            }))
+                        } catch (e) {
+                            console.error(`[ricarica-pool] pesca dal pool ${bucket} fallita per il GDO ${userId}`, e)
+                            return []
+                        }
+                    },
+                })
+            }),
+        }
+        const esito = await eseguiRicarica(porta, daChiamareVisti, ora)
+        if (esito.motivo !== 'fatta') return []
         const imp = await leggiRicarica()
-        if (!imp.attivo || imp.pool.length === 0) return []
-        if (daChiamareVisti !== null && daChiamareVisti > imp.soglia) return []
-        // Controllo veloce senza lock: dentro l'intervallo minimo non si apre
-        // nessuna transazione (la board di un GDO a pool vuoti si rilegge spesso).
-        const prima = await gdoDellaSquadra(db, userId)
-        if (!prima) return []
-        const visti = daChiamareVisti ?? await contaDaChiamareVisibili(db, companyId, userId, prima.scortaAttiva)
-        if (!deveRicaricare({ impostazione: imp, daChiamare: visti, ultimaRicarica: prima.ricaricaPoolUltimaAt, ora })) return []
-
-        let fatta = false
-        const ids = await db.transaction(async (tx) => {
-            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'scorta:' + userId}))`)
-            const gdo = await gdoDellaSquadra(tx, userId)
-            if (!gdo) return {} as Record<string, string[]>
-            const daChiamare = await contaDaChiamareVisibili(tx, companyId, userId, gdo.scortaAttiva)
-            if (!deveRicaricare({ impostazione: imp, daChiamare, ultimaRicarica: gdo.ricaricaPoolUltimaAt, ora })) return {} as Record<string, string[]>
-            // L'ora si scrive anche se il pool è vuoto: per `intervalloMinuti`
-            // la board non riprova a ogni lettura.
-            await tx.update(users).set({ ricaricaPoolUltimaAt: ora }).where(eq(users.id, userId))
-            fatta = true
-            // Una pesca per pool in un savepoint: un errore su un pool non
-            // annulla quello che l'altro ha già dato; con `compensa` i mancanti
-            // si chiedono all'altro pool (10 + 10, totale 20 se c'è).
-            const presi = await pescaCompensata(imp.pool, imp.compensa, async (bucket, n) => {
-                try {
-                    return await tx.transaction(sp => assegnaDaPool(sp, {
-                        companyId, bucket, n, gdoId: userId, source: 'ricarica_pool', ora,
-                        meta: { daChiamarePrima: daChiamare },
-                    }))
-                } catch (e) {
-                    console.error(`[ricarica-pool] pesca dal pool ${bucket} fallita per il GDO ${userId}`, e)
-                    return []
-                }
-            })
-            return presi
-        })
-        if (!fatta) return []
-        const tutti = Object.values(ids).flat()
         const voluti = imp.pool.reduce((t, p) => t + p.n, 0)
-        if (tutti.length < voluti) console.warn(`[ricarica-pool] GDO ${userId}: ${tutti.length}/${voluti} (pool vuoti o non attivi)`)
-        if (tutti.length) console.log(`[ricarica-pool] GDO ${userId}: ${JSON.stringify(Object.fromEntries(Object.entries(ids).map(([b, x]) => [b, x.length])))}`)
-        return tutti
+        if (esito.ids.length < voluti) console.warn(`[ricarica-pool] GDO ${userId}: ${esito.ids.length}/${voluti} (pool vuoti o non attivi)`)
+        if (esito.ids.length) console.log(`[ricarica-pool] GDO ${userId}: ${JSON.stringify(Object.fromEntries(Object.entries(esito.perPool).map(([b, x]) => [b, x.length])))}`)
+        return esito.ids
     } catch (e) {
         console.error('[ricarica-pool] fallita', { userId }, e)
         return []

@@ -15,7 +15,7 @@ import { db } from '@/db'
 import { callLogs, leadEvents, leads, users } from '@/db/schema'
 import { dayBoundsRome } from '@/lib/dateUtils'
 import { leadVero } from '@/lib/prova/sql'
-import { contaNeiKpiSql } from '@/lib/intakeBatch'
+import { contaNeiKpiSql, fuoriDalMagazzinoSql } from '@/lib/intakeBatch'
 import { readGamificationTargets } from '@/lib/diretta/settings'
 import { signPayload } from '@/lib/marketing-webhooks/signing'
 import {
@@ -112,7 +112,7 @@ async function leggiAltriFunnel(inizio: Date, adesso: Date): Promise<(chiusureAl
             eq(leads.companyId, FENICE), leadVero(), nonBf,
             sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) >= ${inizio}`,
             sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) < ${adesso}`,
-            or(isNull(leads.launchBucket), isNotNull(leads.assignedToId)),
+            fuoriDalMagazzinoSql(),
             contaNeiKpiSql(),
         )),
         db.select({

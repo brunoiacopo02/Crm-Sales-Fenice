@@ -16,7 +16,7 @@ import { and, eq, gte, lt, lte, isNull, isNotNull, inArray, or, sql } from "driz
 import { currentTenant, assertSalesArea } from '@/lib/tenancy';
 import { workingDaysBetween, currentYearMonthRome } from "@/lib/workingDaysUtils";
 import { MANAGER_TARGET_APP_PER_GDO_DAY as TARGET_APP_PER_GDO_DAY } from "@/lib/kpi/canon";
-import { contaNeiKpiSql } from "@/lib/intakeBatch";
+import { contaNeiKpiSql, fuoriDalMagazzinoSql } from "@/lib/intakeBatch";
 import { isUpsell } from "@/lib/kpi/chiusure";
 import { nonToltoAlBotSql } from "@/lib/toltiAlBot";
 import { accountVero, leadVero } from "@/lib/prova/sql";
@@ -237,7 +237,7 @@ export async function getManagerOverview(): Promise<ManagerOverviewResult> {
                 // riceve, anche se caricati settimane prima.
                 sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) >= ${todayStart}`,
                 sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) <= ${todayEnd}`,
-                or(isNull(leads.launchBucket), isNotNull(leads.assignedToId)),
+                fuoriDalMagazzinoSql(),
                 // Un'infornata anomala non sono "lead nuovi": contano solo
                 // quelli davvero lavorati (funnel Database), gli altri sono
                 // scarti mai chiamati.

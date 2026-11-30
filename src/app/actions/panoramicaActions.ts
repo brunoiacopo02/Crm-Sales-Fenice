@@ -14,7 +14,7 @@ import {
 } from "@/lib/workingDaysUtils";
 import { stageHits } from "@/lib/kpi/funnelStages";
 import { nonUpsellSql } from "@/lib/kpi/chiusureSql";
-import { contaNeiKpiSql } from "@/lib/intakeBatch";
+import { contaNeiKpiSql, fuoriDalMagazzinoSql } from "@/lib/intakeBatch";
 import { leadVero } from "@/lib/prova/sql";
 import { LANCIO_BUCKET } from "@/lib/lancio/intake";
 import { isSelfBooked } from "@/lib/salesPipeline/sentinel";
@@ -147,7 +147,7 @@ async function leadOverviewForCompany(ctx: TenantContext, ym: string): Promise<L
                 // rientravano nel mese di caricamento del pool.
                 sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) >= ${monthStart}`,
                 sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) < ${monthEnd}`,
-                or(isNull(leads.launchBucket), isNotNull(leads.assignedToId)),
+                fuoriDalMagazzinoSql(),
                 // Infornate anomale: contano SOLO i lead davvero lavorati, cioè
                 // quelli passati a funnel 'Database'. Gli altri sono scarti mai
                 // chiamati, e non sono lead che abbiamo acquisito.
@@ -1062,7 +1062,7 @@ async function getLeadSplitByFunnel(
             sql`UPPER(COALESCE(${leads.funnel}, '')) NOT IN ('TEST', '')`,
             sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) >= ${monthStart}`,
             sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) < ${monthEnd}`,
-            or(isNull(leads.launchBucket), isNotNull(leads.assignedToId)),
+            fuoriDalMagazzinoSql(),
             // Stessa regola della riga Totale (leadOverviewForCompany): gli
             // scarti mai chiamati di un'infornata anomala non sono lead
             // acquisiti. Senza, le colonne split della stessa tabella

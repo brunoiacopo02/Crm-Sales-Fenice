@@ -5,7 +5,7 @@ import { leadEvents, leads, marketingBudgets } from "@/db/schema";
 import { and, eq, inArray, isNotNull, isNull, gte, lte, or, sql } from "drizzle-orm";
 import { currentTenant, assertSalesArea } from '@/lib/tenancy';
 import { leadIntakeAt } from '@/lib/kpi/canon';
-import { contaNeiKpi } from '@/lib/intakeBatch';
+import { contaNeiKpi, fuoriDalMagazzinoSql } from '@/lib/intakeBatch';
 import { leadVero } from '@/lib/prova/sql';
 import { PINNED_FUNNELS, byVolumeThenName, funnelKey, orderFunnels } from '@/lib/kpi/marketingFunnels';
 
@@ -86,7 +86,7 @@ export async function getMarketingStats(monthString: string) {
             funnelNonDiServizio(),
             // Lead dei pool /import (launchBucket) non ancora assegnati =
             // magazzino: contano solo dall'assegnazione (PO 2026-07-20).
-            or(isNull(leads.launchBucket), isNotNull(leads.assignedToId)),
+            fuoriDalMagazzinoSql(),
             or(
                 // Ingresso in circolazione = COALESCE(assignedAt, createdAt),
                 // regola canonica migr. 0027 (leadIntakeAt). Senza il ramo su
@@ -311,7 +311,7 @@ export async function getMarketingStatsByGdo(monthString: string) {
             funnelNonDiServizio(),
             // Lead dei pool /import (launchBucket) non ancora assegnati =
             // magazzino: contano solo dall'assegnazione (PO 2026-07-20).
-            or(isNull(leads.launchBucket), isNotNull(leads.assignedToId)),
+            fuoriDalMagazzinoSql(),
             or(
                 // Ingresso in circolazione = COALESCE(assignedAt, createdAt),
                 // regola canonica migr. 0027 (leadIntakeAt). Senza il ramo su

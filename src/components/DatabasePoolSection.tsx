@@ -9,9 +9,9 @@ import {
     assignFromDatabasePool,
     archiveLaunchPool,
     type DatabasePoolRow,
-    type DatabaseSyncReport,
     type DatabaseAssignReport,
 } from "@/app/actions/databasePoolActions"
+import type { DatabaseSyncReport } from "@/lib/poolDatabase/syncMese"
 import { getActiveGdosForImport } from "@/app/actions/importLeads"
 
 type GdoInfo = { id: string, name: string | null, displayName: string | null, gdoCode: string | null, isActive: boolean | null }

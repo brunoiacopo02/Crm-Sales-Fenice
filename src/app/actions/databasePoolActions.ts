@@ -26,8 +26,6 @@ async function requireDbPoolCtx(): Promise<TenantContext> {
     return ctx
 }
 
-export type { DatabaseSyncReport }
-
 export async function syncDatabaseMonthPool(monthKey: string): Promise<DatabaseSyncReport> {
     const report = reportVuoto()
     let ctx: TenantContext
