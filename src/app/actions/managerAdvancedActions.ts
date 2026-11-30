@@ -6,7 +6,7 @@ import { and, eq, gte, lt, lte, or, isNull, isNotNull, sql } from "drizzle-orm"
 import { createClient } from "@/utils/supabase/server"
 import { currentTenant, assertSalesArea } from "@/lib/tenancy"
 import { isRealGdo, isAnsweredLog } from "@/lib/kpi/canon"
-import { contaNeiKpi } from "@/lib/intakeBatch"
+import { contaNeiKpi, fuoriDalMagazzinoSql } from "@/lib/intakeBatch"
 import { nonUpsellSql } from "@/lib/kpi/chiusureSql"
 import { operativaPeriodBounds } from "@/lib/kpi/periodBounds"
 import { leggiInizioAccount } from "@/lib/diretta/vistaDa"
@@ -226,7 +226,7 @@ export async function getManagerOperativaData(period: 'OGGI' | 'MESE' | 'TRIMEST
                 sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) >= ${startDate}`,
                 sql`COALESCE(${leads.assignedAt}, ${leads.createdAt}) < ${endDate}`,
                 eq(leads.companyId, ctx.companyId),
-                or(isNull(leads.launchBucket), isNotNull(leads.assignedToId)),
+                fuoriDalMagazzinoSql(),
                 leadSuo,
             )),
 

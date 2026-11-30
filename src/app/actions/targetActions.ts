@@ -6,7 +6,7 @@ import { eq, and, sql, gte, lt, lte, or, inArray, isNotNull, asc } from 'drizzle
 import crypto from 'crypto';
 import { currentTenant, assertSalesArea } from '@/lib/tenancy';
 import { isStatsGdo, apptSetAt as canonApptSetAt } from '@/lib/kpi/canon';
-import { contaNeiKpi } from '@/lib/intakeBatch';
+import { contaNeiKpi, fuoriDalMagazzinoSql } from '@/lib/intakeBatch';
 import { contaComeChiusura } from '@/lib/kpi/chiusure';
 import { leadVero } from '@/lib/prova/sql';
 import { monthBoundsRome, dayBoundsRome, toRomeDateStr } from '@/lib/dateUtils';
@@ -325,7 +325,7 @@ export async function getManagerTargetsData(monthString: string, testTodayOverri
             or(sql`${leads.funnel} IS NULL`, sql`${leads.funnel} != 'BLT'`),
             // Lead dei pool /import (launchBucket) non ancora assegnati =
             // magazzino: contano solo dall'assegnazione (PO 2026-07-20).
-            or(sql`${leads.launchBucket} IS NULL`, isNotNull(leads.assignedToId)),
+            fuoriDalMagazzinoSql(),
             or(
                 // Ingresso nel funnel = presa in carico (migr. 0027), non import.
                 and(
