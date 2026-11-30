@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
     CONFIG_POOL_SPENTO, SCAGLIONE_POOL_DEFAULT, SPINTA_DEL_LEAD_SQL, azionePool, daPrenotare, eBatchPoolBot, giorniDelMeseBatch,
-    giorniRimastiBatch, leggiFileTelefoniBot, parseConfigPoolAlBot, problemaFile, quotaDelMese,
+    giorniRimastiBatch, leggiFileTelefoniBot, parseConfigPoolAlBot, problemaFile, quotaDelMese, eBatch3nr, problemaBucketBatch, perNumeroDelBucket,
 } from './regole'
 import { azioneDaPush } from '@/lib/marketingQueue/database'
 import { BATCH_SENSO_UNICO, BATCH_ESCLUSI_DAI_KPI, BATCH_FREDDI } from '@/lib/intakeBatch'
@@ -61,7 +61,7 @@ test('file del bot: telefoni nelle due forme, quota e numeri', () => {
         telefoni: [{ telefono: '3331234567', ultimaRisposta: 'x' }, '+39 333 765 4321', '3331234567', 'abc'],
     })
     assert.deepEqual(f, {
-        telefoni: ['3331234567', '3337654321'], perNumero: 5, numeri: ['whatsapp:+393520158061', 'whatsapp:+393522018718'],
+        telefoni: ['3331234567', '3337654321'], perNumero: 5, quote: null, numeri: ['whatsapp:+393520158061', 'whatsapp:+393522018718'],
         generatoIl: null, origineNumeri: null,
     })
     assert.throws(() => leggiFileTelefoniBot({}))
@@ -79,7 +79,7 @@ test('quota a meta\' mese: giorni rimasti, compreso il giorno di partenza', () =
 
 test('file del bot: non piu\' vecchio di 24 ore e con i numeri da pool_numeri', () => {
     const ora = Date.parse('2026-12-01T10:00:00Z')
-    const f = { telefoni: [], perNumero: 5, numeri: [], generatoIl: '2026-12-01T08:00:00Z', origineNumeri: 'pool_numeri' }
+    const f = { telefoni: [], perNumero: 5, quote: null, numeri: [], generatoIl: '2026-12-01T08:00:00Z', origineNumeri: 'pool_numeri' }
     assert.equal(problemaFile(f, { nowMs: ora, origineAttesa: 'pool_numeri' }), null)
     assert.match(problemaFile({ ...f, generatoIl: '2026-11-30T08:00:00Z' }, { nowMs: ora, origineAttesa: 'pool_numeri' })!, /vecchio/)
     assert.match(problemaFile({ ...f, generatoIl: null }, { nowMs: ora, origineAttesa: 'pool_numeri' })!, /data/)
@@ -106,4 +106,39 @@ test('risposta del bot: aperto, rilascio al pool, chiuso a senso unico, salta so
     assert.equal(a('not_accepted', 'database_non_aperto'), 'ferma')
     assert.equal(a('network_error'), 'ferma')
     assert.equal(a('skipped_disabled'), 'ferma')
+})
+
+test('infornata 3NR (titolare 30/11/2026): valida, a senso unico, separata da settembre', () => {
+    assert.ok(eBatchPoolBot('DATABASE_POOL_BOT_3NR_202612'))
+    assert.ok(eBatch3nr('DATABASE_POOL_BOT_3NR_202612'))
+    assert.equal(eBatch3nr('DATABASE_POOL_BOT_202612'), false)
+    assert.equal(eBatchPoolBot('DATABASE_POOL_BOT_3NR_202613'), false)
+    assert.ok(BATCH_SENSO_UNICO.includes('DATABASE_POOL_BOT_3NR_202612'))
+    assert.ok(!BATCH_ESCLUSI_DAI_KPI.includes('DATABASE_POOL_BOT_3NR_202612'))
+    assert.equal(giorniDelMeseBatch('DATABASE_POOL_BOT_3NR_202612'), 31)
+    assert.equal(giorniRimastiBatch('DATABASE_POOL_BOT_3NR_202612', '2026-12-03'), 29)
+    assert.deepEqual(parseConfigPoolAlBot('{"attivo":true,"batch":["DATABASE_POOL_BOT_202612","DATABASE_POOL_BOT_3NR_202612"]}').batch,
+        ['DATABASE_POOL_BOT_202612', 'DATABASE_POOL_BOT_3NR_202612'])
+})
+
+test('bucket e infornata dello stesso tipo', () => {
+    assert.equal(problemaBucketBatch('DB_3NR_2026_10', 'DATABASE_POOL_BOT_3NR_202612'), null)
+    assert.equal(problemaBucketBatch('DB_2026_09', 'DATABASE_POOL_BOT_202612'), null)
+    assert.ok(problemaBucketBatch('DB_3NR_2026_10', 'DATABASE_POOL_BOT_202612'))
+    assert.ok(problemaBucketBatch('DB_2026_09', 'DATABASE_POOL_BOT_3NR_202612'))
+})
+
+test('quota per numero del bucket dal file del bot: pool_quote, poi pool_per_numero (mai per il 3NR)', () => {
+    const base = { telefoni: [], generatoIl: '2026-11-30T18:00:00Z', quota: { perNumero: 5, numeri: ['a', 'b', 'c', 'd', 'e', 'f'], origineNumeri: 'pool_numeri' } }
+    const senza = leggiFileTelefoniBot(base)
+    assert.equal(senza.quote, null)
+    assert.equal(perNumeroDelBucket(senza, 'DB_2026_09'), 5)
+    assert.equal(perNumeroDelBucket(senza, 'DB_3NR_2026_10'), 0)
+    const con = leggiFileTelefoniBot({ ...base, quota: { ...base.quota, quote: { DB_2026_09: 3, db_3nr_2026_10: 2, rotto: -1 } } })
+    assert.deepEqual(con.quote, { DB_2026_09: 3, DB_3NR_2026_10: 2 })
+    assert.equal(perNumeroDelBucket(con, 'DB_2026_09'), 3)
+    assert.equal(perNumeroDelBucket(con, 'DB_3NR_2026_10'), 2)
+    // Dicembre con 6 numeri: 3NR 31 x 6 x 2 = 372; settembre a 3 = 558 (i 930 prenotati bastano).
+    assert.equal(quotaDelMese({ giorni: 31, numeri: 6, perNumero: perNumeroDelBucket(con, 'DB_3NR_2026_10') }), 372)
+    assert.equal(quotaDelMese({ giorni: 31, numeri: 6, perNumero: perNumeroDelBucket(con, 'DB_2026_09') }), 558)
 })

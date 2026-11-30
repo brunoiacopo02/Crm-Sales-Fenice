@@ -31,12 +31,22 @@
  *   node --import tsx --env-file=.env.local scripts/diretta/prenota-pool-al-bot.ts \
  *        --rilascia --batch=DATABASE_POOL_BOT_202612 [--esegui]
  *
+ * POOL 3NR (titolare 30/11/2026): gli scartati 3NR di ottobre (`DB_3NR_2026_10`) nella loro
+ * infornata `DATABASE_POOL_BOT_3NR_AAAAMM`, 2 a numero al giorno (`pool_quote` del bot). Il
+ * file del bot serve solo per i numeri e la quota (eta' e `pool_numeri` controllati): i
+ * telefoni NON filtrano, vanno bene tutti i 3NR liberi con telefono valido, in ordine di
+ * scheda (prima chi e' stato scartato prima). La quota parte da OGGI (giorni rimasti) se
+ * non si passa `--da-giorno`. Il resto del bucket resta ai GDO.
+ *
+ *   node --import tsx --env-file=.env.local scripts/diretta/prenota-pool-al-bot.ts \
+ *        --telefoni=telefoni-risposto-set-ott.json --bucket=DB_3NR_2026_10 --batch=DATABASE_POOL_BOT_3NR_202612 [--esegui]
+ *
  * Senza `--esegui` e' una prova a vuoto: nessuna scrittura.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '../../src/db'
 import { launchPools, leadEvents, leads } from '../../src/db/schema'
 import { BATCH_SENSO_UNICO } from '../../src/lib/intakeBatch'
@@ -45,8 +55,8 @@ import { chiave10Sql } from '../../src/lib/marketingQueue/telefonoSql'
 import { accountBotFenice } from '../../src/lib/marketingQueue/databaseAlBot'
 import { prenotatiMaiAperti } from '../../src/lib/poolAlBot/poolAlBot'
 import {
-    EVENTO_POOL_BOT_RILASCIATO, VIA_PRENOTAZIONE, daPrenotare, eBatchPoolBot, giorniDelMeseBatch, giorniRimastiBatch, leggiFileTelefoniBot,
-    problemaFile, quotaDelMese,
+    EVENTO_POOL_BOT_RILASCIATO, VIA_PRENOTAZIONE, daPrenotare, eBatchPoolBot, eBucket3nr, giorniDelMeseBatch, giorniRimastiBatch, leggiFileTelefoniBot,
+    perNumeroDelBucket, problemaBucketBatch, problemaFile, quotaDelMese,
 } from '../../src/lib/poolAlBot/regole'
 
 const FENICE = 'fenice'
@@ -69,6 +79,10 @@ async function main() {
     const bucket = arg('bucket') ?? ''
     const fileTelefoni = arg('telefoni')
     if (!bucket || !fileTelefoni) throw new Error('servono --bucket e --telefoni')
+    const problemaTipo = problemaBucketBatch(bucket, batch)
+    if (problemaTipo) throw new Error(problemaTipo)
+    // 3NR: tutti i liberi del bucket, senza il filtro dei telefoni del bot.
+    const tre = eBucket3nr(bucket)
     const [pool] = await db.select({ id: launchPools.id }).from(launchPools)
         .where(and(eq(launchPools.companyId, FENICE), eq(launchPools.bucket, bucket), isNull(launchPools.archivedAt))).limit(1)
     if (!pool) throw new Error(`pool ${bucket} non trovato o archiviato (prima il sync del pool)`)
@@ -77,14 +91,18 @@ async function main() {
     const file = leggiFileTelefoniBot(JSON.parse(fs.readFileSync(fileTelefoni, 'utf8')))
     const problema = problemaFile(file, { nowMs: Date.now(), origineAttesa: arg('origine-attesa') ?? 'pool_numeri' })
     if (problema) throw new Error(problema)
-    const daGiorno = arg('da-giorno')
+    // 3NR: dai giorni rimasti, cioe' da oggi (Roma) se oggi e' nel mese dell'infornata.
+    const oggiRoma = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date())
+    const daGiorno = arg('da-giorno') ?? (tre && oggiRoma.replace(/-/g, '').slice(0, 6) === batch.slice(-6) ? oggiRoma : undefined)
     const giorni = daGiorno ? giorniRimastiBatch(batch, daGiorno) : giorniDelMeseBatch(batch)
-    const quotaCalcolata = quotaDelMese({ giorni, numeri: file.numeri.length, perNumero: file.perNumero })
+    const perNumero = arg('per-numero') ? Number(arg('per-numero')) : perNumeroDelBucket(file, bucket)
+    if (!Number.isInteger(perNumero) || perNumero < 0) throw new Error('--per-numero non valido')
+    const quotaCalcolata = quotaDelMese({ giorni, numeri: file.numeri.length, perNumero })
     const quota = arg('quota') ? Number(arg('quota')) : quotaCalcolata
     if (!Number.isInteger(quota) || quota < 0) throw new Error('--quota non valida')
-    console.log(`Quota ${batch}${daGiorno ? ` dal ${daGiorno}` : ''}: ${giorni} giorni x ${file.numeri.length} numeri x ${file.perNumero} = ${quotaCalcolata}${arg('quota') ? ` (forzata a ${quota})` : ''}`)
+    console.log(`Quota ${batch}${daGiorno ? ` dal ${daGiorno}` : ''}: ${giorni} giorni x ${file.numeri.length} numeri x ${perNumero} = ${quotaCalcolata}${arg('quota') ? ` (forzata a ${quota})` : ''}`)
     console.log(`  numeri: ${file.numeri.join(', ') || '(nessuno)'}`)
-    if (quota === 0) throw new Error('quota 0: imposta `pool_per_numero` (e `pool_numeri`) nel bot e rifai il file, oppure passa --quota')
+    if (quota === 0) throw new Error(`quota 0: imposta \`${tre ? 'pool_quote' : 'pool_per_numero'}\` (e \`pool_numeri\`) nel bot e rifai il file, oppure passa --quota`)
 
     // Al primo lancio contano tutti i prenotati del mese; con --da-giorno solo quelli ancora in attesa.
     const giaPrenotati = daGiorno
@@ -92,14 +110,16 @@ async function main() {
         : (await db.select({ n: sql<number>`COUNT(*)::int` }).from(leads).where(and(eq(leads.companyId, FENICE), eq(leads.intakeBatch, batch))))[0].n
 
     // I lead del bucket non assegnati, filtrati sui telefoni del bot, nell'ordine del file.
-    const ordine = new Map(file.telefoni.map((k, i) => [k, i]))
+    // 3NR: nessun filtro, nell'ordine delle schede (prima chi e' stato scartato prima).
     const liberi = await db.select({ id: leads.id, name: leads.name, phone: leads.phone }).from(leads).where(and(
         eq(leads.companyId, FENICE), eq(leads.launchBucket, bucket), isNull(leads.assignedToId), eq(leads.status, 'NEW'),
         isNull(leads.intakeBatch), isNull(leads.appointmentDate), eq(leads.isTest, false), sql`COALESCE(${leads.phoneSuspicious}, false) = false`,
-    ))
+    )).orderBy(asc(leads.createdAt), asc(leads.id))
+    const ordine = new Map<string, number>(tre ? [] : file.telefoni.map((k, i) => [k, i]))
     const perPersona = new Map<string, typeof liberi[number]>()
     for (const l of liberi) {
         const k = personKeyOf(l.phone)
+        if (k && tre && !ordine.has(k)) ordine.set(k, ordine.size)
         if (k && ordine.has(k) && !perPersona.has(k)) perPersona.set(k, l)
     }
 
@@ -128,7 +148,9 @@ async function main() {
 
     const motivi: Record<string, number> = {}
     for (const m of fuori.values()) motivi[m] = (motivi[m] ?? 0) + 1
-    console.log(`Telefoni nel file ${file.telefoni.length}; lead liberi del bucket ${liberi.length}; persone in comune ${chiavi.length}`)
+    console.log(tre
+        ? `3NR: nessun filtro sui telefoni del bot; lead liberi del bucket ${liberi.length}; persone con telefono valido ${chiavi.length}`
+        : `Telefoni nel file ${file.telefoni.length}; lead liberi del bucket ${liberi.length}; persone in comune ${chiavi.length}`)
     console.log(`Esclusi ${fuori.size}: ${JSON.stringify(motivi)}`)
     console.log(`${daGiorno ? 'Prenotati ancora in attesa' : 'Gia\' prenotati'} in ${batch}: ${giaPrenotati}. Da prenotare adesso: ${quanti} (idonei ${scelti.length})`)
     for (const l of daFare.slice(0, 10)) console.log(`  ${l.id.slice(0, 8)} ${l.name ?? ''} ${l.phone ?? ''}`)

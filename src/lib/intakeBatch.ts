@@ -40,7 +40,9 @@ export const BATCH_ESCLUSI_DAI_KPI: readonly string[] = ['DB_LISTA133_20260915']
 // (titolare 30/11/2026, src/lib/poolAlBot/regole.ts): chi aveva gia' risposto al bot,
 // prenotato per lui e mai dato ai GDO. Un'infornata al mese: quella di gennaio
 // (`DATABASE_POOL_BOT_202701`) va aggiunta qui prima della sua prenotazione.
-export const BATCH_SENSO_UNICO: readonly string[] = ['DB_LISTA133_20260915', 'DATABASE_BOT_202611', 'DATABASE_POOL_BOT_202612'];
+// `DATABASE_POOL_BOT_3NR_202612`: la parte del Pool 2 (DB_3NR_2026_10, scartati 3NR di
+// ottobre) riservata al bot (titolare 30/11/2026): 2 a numero al giorno, apertura dedicata.
+export const BATCH_SENSO_UNICO: readonly string[] = ['DB_LISTA133_20260915', 'DATABASE_BOT_202611', 'DATABASE_POOL_BOT_202612', 'DATABASE_POOL_BOT_3NR_202612'];
 
 /**
  * Infornate che valgono come CODA FREDDA nel ribilanciamento serale dei pool:
