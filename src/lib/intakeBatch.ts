@@ -36,7 +36,11 @@ export const BATCH_ESCLUSI_DAI_KPI: readonly string[] = ['DB_LISTA133_20260915']
 // (PO 10/11/2026, src/lib/marketingQueue/database.ts): il bot li lavora da solo,
 // nessuno torna ai GDO. NON e' nelle altre due liste: sono lead gia' contati
 // quando sono entrati, e lo restano.
-export const BATCH_SENSO_UNICO: readonly string[] = ['DB_LISTA133_20260915', 'DATABASE_BOT_202611'];
+// `DATABASE_POOL_BOT_202612`: la parte del Pool 1 (DB_2026_09) riservata al bot
+// (titolare 30/11/2026, src/lib/poolAlBot/regole.ts): chi aveva gia' risposto al bot,
+// prenotato per lui e mai dato ai GDO. Un'infornata al mese: quella di gennaio
+// (`DATABASE_POOL_BOT_202701`) va aggiunta qui prima della sua prenotazione.
+export const BATCH_SENSO_UNICO: readonly string[] = ['DB_LISTA133_20260915', 'DATABASE_BOT_202611', 'DATABASE_POOL_BOT_202612'];
 
 /**
  * Infornate che valgono come CODA FREDDA nel ribilanciamento serale dei pool:

@@ -78,4 +78,10 @@ export interface BotIntakePayload {
      * apre con le aperture database e lo lavora da solo. Solo `true`; assente = ordinario.
      */
     database?: boolean;
+    /**
+     * Contratto v1.19 (titolare 30/11/2026): il lead di database viene da un POOL del CRM
+     * (il bucket, es. `DB_2026_09`), non dalla coda marketing. Il bot lo apre con la quota
+     * `pool_per_numero`, fuori dai tetti del marketing. Solo con `database: true`.
+     */
+    pool?: string;
 }

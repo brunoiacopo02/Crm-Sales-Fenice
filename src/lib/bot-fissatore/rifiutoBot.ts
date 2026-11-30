@@ -24,7 +24,7 @@
 export const MOTIVO_CHAT_CON_APPUNTAMENTO = 'chat_con_appuntamento'
 const MOTIVI_DA_RIDARE = new Set(['telefono_non_valido', 'arruolamento_fallito', MOTIVO_CHAT_CON_APPUNTAMENTO])
 
-export type CorpoIntake = { accettato?: unknown; motivo?: unknown; duplicato?: unknown; appuntamento?: unknown; leadIdAppuntamento?: unknown; aperturaBf?: unknown }
+export type CorpoIntake = { accettato?: unknown; motivo?: unknown; dettaglio?: unknown; duplicato?: unknown; appuntamento?: unknown; leadIdAppuntamento?: unknown; aperturaBf?: unknown }
 
 /**
  * `aperturaBf: 'richiesta'` (contratto v1.18, PO 12/11/2026: "Va fatta l'apertura se
@@ -34,7 +34,7 @@ export type CorpoIntake = { accettato?: unknown; motivo?: unknown; duplicato?: u
  * fissato prima dell'arrivo di questo, quindi manda comunque l'apertura Black Friday su
  * WhatsApp. Per il CRM non cambia la strada (il lead va ai GDO), cambia solo la nota.
  */
-export type RifiutoBot = { motivo: string; appuntamento?: string; leadIdAppuntamento?: string; aperturaBf?: 'richiesta' }
+export type RifiutoBot = { motivo: string; dettaglio?: string; appuntamento?: string; leadIdAppuntamento?: string; aperturaBf?: 'richiesta' }
 
 /** Il corpo di una risposta 2xx dell'intake dice che il lead NON è stato preso? */
 export function rifiutoDalCorpo(bodyText: string | null): RifiutoBot | null {
@@ -44,6 +44,8 @@ export function rifiutoDalCorpo(bodyText: string | null): RifiutoBot | null {
     if (!c || c.accettato !== false || c.duplicato === true) return null
     return {
         motivo: typeof c.motivo === 'string' ? c.motivo : 'sconosciuto',
+        // Il perche' preciso dei lead di database (es. `gia_aperta_dal_database`): lo legge il pool al bot.
+        ...(typeof c.dettaglio === 'string' && c.dettaglio ? { dettaglio: c.dettaglio } : {}),
         ...(typeof c.appuntamento === 'string' && c.appuntamento ? { appuntamento: c.appuntamento } : {}),
         ...(typeof c.leadIdAppuntamento === 'string' && c.leadIdAppuntamento ? { leadIdAppuntamento: c.leadIdAppuntamento } : {}),
         // Solo il valore che conosciamo: qualunque altra cosa vale "nessuna apertura".

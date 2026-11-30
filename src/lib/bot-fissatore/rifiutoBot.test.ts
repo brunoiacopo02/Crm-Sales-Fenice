@@ -91,3 +91,10 @@ test('aperturaBf: senza il campo (bot v1.16) o con un valore che non conosciamo 
     // Il campo non cambia niente sugli altri motivi.
     assert.match(notaRifiuto('telefono_non_valido', { aperturaBf: 'richiesta' }), /^Il bot non ha preso il lead: numero non raggiungibile/)
 })
+
+test('rifiutoDalCorpo: il dettaglio dei lead di database (pool al bot, 30/11/2026)', () => {
+    assert.deepEqual(
+        rifiutoDalCorpo('{"ok":true,"accettato":false,"motivo":"database_chat_esistente","dettaglio":"gia_aperta_dal_database","conversationId":3}'),
+        { motivo: 'database_chat_esistente', dettaglio: 'gia_aperta_dal_database' },
+    )
+})
