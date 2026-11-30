@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { Calendar, Clock, X, Save } from "lucide-react"
-import { etichettaGiornoAppuntamento } from "@/lib/appointmentWindow"
+import { etichettaGiornoAppuntamento, notaSoloMattina } from "@/lib/appointmentWindow"
 import { useGiorniAppuntamentoGdo, fuoriFinestraAppuntamento } from "./useGiorniAppuntamentoGdo"
 
 type EditAppointmentModalProps = {
@@ -36,7 +36,7 @@ export function EditAppointmentModal({ isOpen, onClose, onSave, initialDate, ini
     // Salvare senza toccare data e ora (solo la nota) non e' un nuovo fissaggio: non si blocca.
     const giorni = useGiorniAppuntamentoGdo()
     const dataOraCambiata = date !== getInitialDateStr() || time !== getInitialTimeStr()
-    const fuoriFinestra = dataOraCambiata && fuoriFinestraAppuntamento(date, giorni)
+    const fuoriFinestra = dataOraCambiata && fuoriFinestraAppuntamento(time ? `${date}T${time}` : date, giorni)
 
     useEffect(() => {
         if (isOpen) {
@@ -119,7 +119,7 @@ export function EditAppointmentModal({ isOpen, onClose, onSave, initialDate, ini
 
                     {giorni && (
                         <div className={`text-xs ${fuoriFinestra ? 'font-semibold text-red-600' : 'text-ash-500'}`}>
-                            {fuoriFinestra ? 'Data non ammessa. ' : ''}Si può fissare solo per {etichettaGiornoAppuntamento(giorni[0])} o {etichettaGiornoAppuntamento(giorni[1])}.
+                            {fuoriFinestra ? 'Data non ammessa. ' : ''}Si può fissare solo per {etichettaGiornoAppuntamento(giorni[0])} o {etichettaGiornoAppuntamento(giorni[1])}.{notaSoloMattina(giorni)}
                         </div>
                     )}
 

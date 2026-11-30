@@ -33,9 +33,9 @@
  * - il bot l'ha già spostato una volta: si sposta una volta sola.
  */
 import { toRomeDateStr } from '../dateUtils';
-import { nextWorkDayRome } from '../conferme/boardWindow';
+import { GIORNI_CHIUSI_DEFAULT, giornoApertoDopo, isSoloMattina, oraInMattina, type GiorniChiusi } from '../giorniChiusi';
 
-/** Quanti giorni lavorativi avanti si può spostare (la domenica non conta). */
+/** Quanti giorni lavorativi avanti si può spostare (domeniche e giorni chiusi non contano). */
 export const SPOSTAMENTO_GIORNI = 3;
 /** Fascia ammessa, in minuti dalla mezzanotte di Roma: 9:00-21:00, estremi inclusi.
  *  Le 9 sono l'emergenza: il bot le propone mai, le accetta se il lead insiste. */
@@ -74,6 +74,8 @@ export type MotivoRifiutoSpostamento =
     | 'gia_spostato'
     | 'data_passata'
     | 'domenica'
+    | 'giorno_chiuso'
+    | 'solo_mattina'
     | 'fuori_finestra'
     | 'fuori_fascia'
     | 'stessa_data';
@@ -81,14 +83,12 @@ export type MotivoRifiutoSpostamento =
 export type SpostamentoCheck = { ok: true } | { ok: false; motivo: MotivoRifiutoSpostamento };
 
 /** I giorni ('YYYY-MM-DD' di Roma) in cui si può spostare: i prossimi 3 lavorativi. */
-export function giorniSpostamento(now: Date): string[] {
+export function giorniSpostamento(now: Date, gc: GiorniChiusi = GIORNI_CHIUSI_DEFAULT): string[] {
     const giorni: string[] = [];
-    let cursore = now;
+    let cursore = toRomeDateStr(now);
     for (let i = 0; i < SPOSTAMENTO_GIORNI; i++) {
-        const g = nextWorkDayRome(cursore);
-        giorni.push(g);
-        // Mezzogiorno UTC: il giorno di Roma coincide con quello UTC.
-        cursore = new Date(`${g}T12:00:00Z`);
+        cursore = giornoApertoDopo(cursore, gc);
+        giorni.push(cursore);
     }
     return giorni;
 }
@@ -135,14 +135,16 @@ export function checkLeadSpostabile(lead: SpostamentoLead, giaSpostato: boolean,
     return { ok: true };
 }
 
-/** La data nuova va bene? Prossimi 3 giorni lavorativi, 9:00-21:00, diversa dalla vecchia. */
-export function checkDataSpostamento(nuova: Date, vecchia: Date | null, now: Date): SpostamentoCheck {
+/** La data nuova va bene? Prossimi 3 giorni aperti (niente domeniche né giorni chiusi; solo mattina fino alle 13:00), 9:00-21:00, diversa dalla vecchia. */
+export function checkDataSpostamento(nuova: Date, vecchia: Date | null, now: Date, gc: GiorniChiusi = GIORNI_CHIUSI_DEFAULT): SpostamentoCheck {
     if (nuova.getTime() <= now.getTime()) return { ok: false, motivo: 'data_passata' };
     if (vecchia && Math.abs(vecchia.getTime() - nuova.getTime()) < 60_000) return { ok: false, motivo: 'stessa_data' };
     const giorno = toRomeDateStr(nuova);
     if (new Date(`${giorno}T12:00:00Z`).getUTCDay() === 0) return { ok: false, motivo: 'domenica' };
-    if (!giorniSpostamento(now).includes(giorno)) return { ok: false, motivo: 'fuori_finestra' };
+    if (gc.chiusi.includes(giorno)) return { ok: false, motivo: 'giorno_chiuso' };
+    if (!giorniSpostamento(now, gc).includes(giorno)) return { ok: false, motivo: 'fuori_finestra' };
     const minuti = minutiRoma(nuova);
+    if (isSoloMattina(giorno, gc) && !oraInMattina(minuti)) return { ok: false, motivo: 'solo_mattina' };
     if (minuti < SPOSTAMENTO_MIN_DA || minuti > SPOSTAMENTO_MIN_A) return { ok: false, motivo: 'fuori_fascia' };
     return { ok: true };
 }

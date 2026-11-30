@@ -18,6 +18,7 @@ import { appointmentMoveStamp } from "@/lib/conferme/boardWindow";
 import { reverseFissato, riallineaScaliniDopoUscita, syncLeadPiume } from "@/lib/economy/awards";
 import { leadDelMondoDiAccount } from "@/lib/prova/sql";
 import { controllaAppuntamentoGdo } from "@/lib/appointmentWindow";
+import { leggiGiorniChiusi } from "@/lib/giorniChiusiDb";
 import { daRifissareDalleConferme, dividiRifissaggi, notaConfermePerGdo } from "@/lib/diretta/daRifissare";
 import { leadsPerGdo, noteDelBotSulLead } from "@/lib/diretta/noteBotDb";
 import { notaDaSalvareDalGdo } from "@/lib/diretta/noteBotPerGdo";
@@ -129,7 +130,7 @@ export async function updateGdoAppointment(leadId: string, appointmentDate: Date
     // nota o si salva senza toccarla) non e' un nuovo fissaggio: non si blocca.
     const dataInvariata = !!lead.appointmentDate && lead.appointmentDate.getTime() === dateObj.getTime();
     if (!dataInvariata) {
-        const finestra = controllaAppuntamentoGdo(dateObj, new Date());
+        const finestra = controllaAppuntamentoGdo(dateObj, new Date(), await leggiGiorniChiusi());
         if (!finestra.ok) {
             return { success: false, error: 'FUORI_FINESTRA_APPUNTAMENTO', message: finestra.error };
         }

@@ -4,7 +4,8 @@
 // AppointmentDateTimePicker: only whole hours 10:00 → 21:00
 // RecallDateTimePicker: hours + minutes in 5-minute increments
 
-import { etichettaGiornoAppuntamento } from "@/lib/appointmentWindow"
+import { etichettaGiornoAppuntamento, notaSoloMattina } from "@/lib/appointmentWindow"
+import { giorniChiusiCorrenti, oreAmmesseGiorno } from "@/lib/giorniChiusi"
 
 function getTodayStr() {
     const d = new Date()
@@ -40,6 +41,8 @@ export function AppointmentDateTimePicker({ value, onChange, compact = false, im
     const { date, hour } = parseValue(value, giorniAmmessi ? giorniAmmessi[0] : undefined)
     const inputClass = compact ? "input-fenice !text-xs !py-2 !px-2.5" : "input-fenice text-sm"
     const fuori = !!giorniAmmessi && !giorniAmmessi.includes(date)
+    // Giorni solo mattina (24/12, 31/12): niente ore del pomeriggio per il GDO.
+    const oreAmmesse = giorniAmmessi ? oreAmmesseGiorno(date, APPT_HOURS, giorniChiusiCorrenti()) : APPT_HOURS
 
     return (
         <div>
@@ -62,7 +65,7 @@ export function AppointmentDateTimePicker({ value, onChange, compact = false, im
                 required
             >
                 <option value="" disabled>Ora</option>
-                {APPT_HOURS.map(h => (
+                {oreAmmesse.map(h => (
                     <option key={h} value={h}>{h}:00</option>
                 ))}
             </select>
@@ -70,8 +73,8 @@ export function AppointmentDateTimePicker({ value, onChange, compact = false, im
         {giorniAmmessi && (
             <div className={`mt-1.5 ${compact ? 'text-[11px]' : 'text-xs'} ${fuori ? 'font-semibold text-red-600' : 'opacity-70'}`}>
                 {fuori
-                    ? `Data non ammessa. Puoi fissare solo per ${etichettaGiornoAppuntamento(giorniAmmessi[0])} o ${etichettaGiornoAppuntamento(giorniAmmessi[1])}.`
-                    : `Si può fissare solo per ${etichettaGiornoAppuntamento(giorniAmmessi[0])} o ${etichettaGiornoAppuntamento(giorniAmmessi[1])}.`}
+                    ? `Data non ammessa. Puoi fissare solo per ${etichettaGiornoAppuntamento(giorniAmmessi[0])} o ${etichettaGiornoAppuntamento(giorniAmmessi[1])}.${notaSoloMattina(giorniAmmessi)}`
+                    : `Si può fissare solo per ${etichettaGiornoAppuntamento(giorniAmmessi[0])} o ${etichettaGiornoAppuntamento(giorniAmmessi[1])}.${notaSoloMattina(giorniAmmessi)}`}
             </div>
         )}
         </div>
