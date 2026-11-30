@@ -263,27 +263,42 @@ export function passoContatore(contatore: number, ogni: number): { nuovo: number
 }
 
 /**
- * Turno dei GDO in cui la ricarica può scattare, ora di Roma. `giorni` ISO:
- * 1 = lunedì ... 6 = sabato, 7 = domenica. Orario [da, a): da incluso, a escluso.
+ * Turno dei GDO in cui la ricarica può scattare, ora di Roma: una o più finestre.
+ * `giorni` ISO: 1 = lunedì ... 6 = sabato, 7 = domenica. Orario [da, a): da incluso, a escluso.
+ * Nell'impostazione salvata `turno` può essere una finestra sola (formato vecchio) o un elenco.
  */
-export interface TurnoRicarica { giorni: number[]; da: string; a: string }
+export interface FinestraTurno { giorni: number[]; da: string; a: string }
+export type TurnoRicarica = FinestraTurno[]
 
-/** Turno dei GDO (titolare): lunedì-sabato, 13:30-20:00. */
-export const TURNO_GDO: TurnoRicarica = { giorni: [1, 2, 3, 4, 5, 6], da: '13:30', a: '20:00' }
+/** Turno dei GDO (titolare): lun-ven 13:30-20:00, sabato 10:00-16:30. */
+export const TURNO_GDO: TurnoRicarica = [
+    { giorni: [1, 2, 3, 4, 5], da: '13:30', a: '20:00' },
+    { giorni: [6], da: '10:00', a: '16:30' },
+]
 
 const ORA_HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
 const minutiDi = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
 
-function parseTurno(v: unknown): TurnoRicarica | null {
-    if (v === undefined) return TURNO_GDO
-    if (!v || typeof v !== 'object') return null
-    const t = v as any
+function parseFinestra(t: any): FinestraTurno | null {
+    if (!t || typeof t !== 'object') return null
     if (!Array.isArray(t.giorni) || t.giorni.length === 0) return null
     const giorni = t.giorni.map((g: unknown) => intero(g, 1, 7))
     if (giorni.some((g: number | null) => g === null)) return null
     if (typeof t.da !== 'string' || typeof t.a !== 'string' || !ORA_HHMM.test(t.da) || !ORA_HHMM.test(t.a)) return null
     if (minutiDi(t.da) >= minutiDi(t.a)) return null
     return { giorni: [...new Set(giorni as number[])].sort(), da: t.da, a: t.a }
+}
+
+/** Assente → default. Finestra sola (formato vecchio) → elenco di una. Elenco vuoto o con una finestra sbagliata → null. */
+function parseTurno(v: unknown): TurnoRicarica | null {
+    if (v === undefined) return TURNO_GDO
+    if (Array.isArray(v)) {
+        if (v.length === 0) return null
+        const fin = v.map(parseFinestra)
+        return fin.some(f => f === null) ? null : (fin as FinestraTurno[])
+    }
+    const f = parseFinestra(v)
+    return f ? [f] : null
 }
 
 const FMT_ROMA = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -294,8 +309,7 @@ export function nelTurno(turno: TurnoRicarica, ora: Date): boolean {
     const parti = FMT_ROMA.formatToParts(ora)
     const giorno = GIORNO_ISO[parti.find(p => p.type === 'weekday')?.value ?? '']
     const minuti = Number(parti.find(p => p.type === 'hour')?.value) * 60 + Number(parti.find(p => p.type === 'minute')?.value)
-    if (!turno.giorni.includes(giorno)) return false
-    return minuti >= minutiDi(turno.da) && minuti < minutiDi(turno.a)
+    return turno.some(f => f.giorni.includes(giorno) && minuti >= minutiDi(f.da) && minuti < minutiDi(f.a))
 }
 
 export interface ImpostazioneRicarica {
