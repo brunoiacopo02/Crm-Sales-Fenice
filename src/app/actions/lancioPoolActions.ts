@@ -604,6 +604,8 @@ export async function assignFromLancioPool(input: { count: number; gdoIds: strin
         requests: [{ bucket: LANCIO_BUCKET, count, lancioPool: input.lancioPool ?? null }],
         selectedGdos,
         adminId,
+        // Il pool del lancio ha regole sue (ridati dal bot restituiti al pool): come prima.
+        soloDaLavorare: false,
     })
     for (const [gdoId, n] of Object.entries(result.assigned[LANCIO_BUCKET] ?? {})) {
         report.perGdo[gdoId].count += n

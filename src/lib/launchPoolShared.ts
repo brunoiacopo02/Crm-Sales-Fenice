@@ -6,7 +6,19 @@ import { db } from "@/db"
 import { leads, leadEvents } from "@/db/schema"
 import { and, eq, sql, inArray } from "drizzle-orm"
 import { previewLeadDistribution } from "@/lib/distributionUtils"
+import { BATCH_SENSO_UNICO } from "@/lib/intakeBatch"
 import crypto from "crypto"
+
+/**
+ * Lead pescabile da un pool database (revisione 30/11/2026): da lavorare
+ * (status NEW, mai chiamato) e non di un'infornata a SENSO UNICO
+ * (BATCH_SENSO_UNICO: il bot li lavora e quello che non converte non torna mai
+ * ai GDO, nemmeno da /import). Lo usano la pesca manuale (pickAndAssignBuckets),
+ * quella automatica (poolDatabase/assegnaPool.ts) e i «disponibili» di /import.
+ */
+export function pescabileDaPoolSql() {
+    return sql`(${leads.status} = 'NEW' AND ${leads.callCount} = 0 AND (${leads.intakeBatch} IS NULL OR ${leads.intakeBatch} NOT IN (${sql.join(BATCH_SENSO_UNICO.map(b => sql`${b}`), sql`, `)})))`
+}
 
 export type BucketRequest = {
     bucket: string
@@ -37,8 +49,24 @@ export async function pickAndAssignBuckets(params: {
     requests: BucketRequest[]
     selectedGdos: Array<{ id: string; displayName: string | null; name: string | null }>
     adminId?: string
+    /**
+     * true = i lead arrivano VISIBILI in prima chiamata (scortaStato 'visibile'),
+     * anche al GDO con la riserva accesa. Solo i pool database (titolare
+     * 30/11/2026, come la consegna al GDO 106 del 30/11): senza, un lead non
+     * vergine finiva nascosto in riserva dopo 20 secondi. Default false: gli
+     * altri pool restano come prima.
+     */
+    visibile?: boolean
+    /**
+     * true (default) = si pescano solo lead da lavorare (pescabileDaPoolSql:
+     * status NEW, callCount 0, non a senso unico):
+     * nei bucket vecchi ci sono scartati e appuntamenti senza assegnatario che
+     * non vanno ridati a nessuno (revisione 30/11/2026). false solo per il pool
+     * del lancio, che ha regole sue (lead restituiti dal bot al pool).
+     */
+    soloDaLavorare?: boolean
 }): Promise<PickAssignResult> {
-    const { companyId, requests, selectedGdos, adminId } = params
+    const { companyId, requests, selectedGdos, adminId, visibile = false, soloDaLavorare = true } = params
     const result: PickAssignResult = { assigned: {}, totalAssigned: 0 }
     const pickedByBucket: Record<string, string[]> = {}
     const pickedSottoPool: Record<string, string> = {}
@@ -58,6 +86,7 @@ export async function pickAndAssignBuckets(params: {
                   AND "assignedToId" IS NULL
                   AND "companyId" = ${companyId}
                   ${filtroSottoPool}
+                  ${soloDaLavorare ? sql`AND ${pescabileDaPoolSql()}` : sql``}
                 ORDER BY "createdAt" ASC, id ASC
                 LIMIT ${count}
                 FOR UPDATE SKIP LOCKED
@@ -106,6 +135,18 @@ export async function pickAndAssignBuckets(params: {
                         eq(leads.companyId, companyId),
                         inArray(leads.id, leadIds),
                     ))
+                if (visibile) {
+                    // UPDATE a parte: nello stesso UPDATE dell'assegnatario il
+                    // trigger leads_scorta_reset azzererebbe uno stato uguale a
+                    // prima (vedi regiaDb.ts); questo non tocca assignedToId.
+                    await tx.update(leads)
+                        .set({ scortaStato: 'visibile', scortaDal: null })
+                        .where(and(
+                            eq(leads.companyId, companyId),
+                            inArray(leads.id, leadIds),
+                            eq(leads.assignedToId, gdoId),
+                        ))
+                }
                 result.assigned[bucket][gdoId] = leadIds.length
                 result.totalAssigned += leadIds.length
             }

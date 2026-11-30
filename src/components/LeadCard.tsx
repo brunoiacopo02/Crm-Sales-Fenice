@@ -12,7 +12,7 @@ import { useDirettaUi } from "./diretta/DirettaUi"
 import { getLeadsWithSamePhone } from "@/app/actions/pipelineActions"
 import { updateRecallDetails } from "@/app/actions/recallActions"
 import { tempoDaArrivo } from "@/lib/diretta/arrivo"
-import { funnelLeggibile } from "@/lib/diretta/funnel"
+import { funnelLeggibile, funnelPerGdo } from "@/lib/diretta/funnel"
 import { dataOraRoma } from "@/lib/diretta/formato"
 import { toDialablePhone } from "@/lib/phoneDial";
 
@@ -23,6 +23,8 @@ type LeadProps = {
         phone: string
         email: string | null
         funnel: string | null
+        /** Pool di provenienza: alcuni pool hanno un nome per i GDO (funnelPerGdo). */
+        launchBucket?: string | null
         companyId?: string | null
         callCount: number
         lastCallDate: Date | null
@@ -469,7 +471,7 @@ export const LeadCard = memo(function LeadCard({ lead, onOutcomeClick, isRowLayo
     // modali della card classica.
     if (direttaUi.attiva) {
         const aperto = direttaUi.aperto
-        const funnel = funnelLeggibile(lead.funnel)
+        const funnel = funnelLeggibile(lead.funnel, lead.launchBucket)
         const richiamo = lead.recallDate ? new Date(lead.recallDate) : null
         const richiamoScaduto = !!richiamo && clientNow > 0 && richiamo.getTime() < clientNow
         const ultima = lead.lastCallDate ? new Date(lead.lastCallDate) : null
@@ -779,7 +781,7 @@ export const LeadCard = memo(function LeadCard({ lead, onOutcomeClick, isRowLayo
                 <div className="w-44 hidden md:flex flex-col items-start gap-1.5">
                     {lead.funnel ? (
                         <div className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${rarityStyle.badgeBg} ${rarityStyle.badgeText} ${rarityStyle.badgeBorder}`}>
-                            {lead.funnel}
+                            {funnelPerGdo(lead.funnel, lead.launchBucket)}
                         </div>
                     ) : <div className="text-[10px] text-ash-300 italic">No funnel</div>}
 
@@ -930,7 +932,7 @@ export const LeadCard = memo(function LeadCard({ lead, onOutcomeClick, isRowLayo
             {lead.funnel && (
                 <div className="mb-4">
                     <div className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider border ${rarityStyle.badgeBg} ${rarityStyle.badgeText} ${rarityStyle.badgeBorder}`}>
-                        {lead.funnel}
+                        {funnelPerGdo(lead.funnel, lead.launchBucket)}
                     </div>
                 </div>
             )}

@@ -6,6 +6,8 @@
 // noti e per gli altri si scrive la prima lettera maiuscola, lasciando in
 // maiuscolo solo le sigle corte (AI, TK, BF, SMM).
 
+import { etichettaPoolPerGdo } from '@/lib/poolDatabase/regole'
+
 const NOTI: Record<string, string> = {
     CORSO10ORE: 'Corso 10 ore',
     CORSO10H: 'Corso 10 ore',
@@ -41,8 +43,14 @@ function casoFrase(testo: string): string {
     }).join(' ')
 }
 
-/** Il funnel in chiaro, oppure null se non c'è. */
-export function funnelLeggibile(funnel: string | null | undefined): string | null {
+/**
+ * Il funnel in chiaro, oppure null se non c'è. Con `launchBucket`, i pool che
+ * hanno un nome per i GDO lo mostrano al posto del funnel (titolare 30/11/2026:
+ * il Pool 2 si legge «Database con app passato», nel DB il funnel resta 'Database').
+ */
+export function funnelLeggibile(funnel: string | null | undefined, launchBucket?: string | null): string | null {
+    const pool = etichettaPoolPerGdo(launchBucket)
+    if (pool) return pool
     const f = funnel?.trim()
     if (!f) return null
     const noto = NOTI[chiave(f)]
@@ -52,4 +60,9 @@ export function funnelLeggibile(funnel: string | null | undefined): string | nul
     const notoPrimo = NOTI[chiave(primo)]
     if (notoPrimo && resto.length > 0) return `${notoPrimo} ${resto.join(' ')}`
     return casoFrase(f)
+}
+
+/** Il funnel com'è scritto nel DB, salvo i pool con un nome per i GDO (vedi funnelLeggibile). */
+export function funnelPerGdo(funnel: string | null | undefined, launchBucket?: string | null): string | null {
+    return etichettaPoolPerGdo(launchBucket) ?? (funnel ?? null)
 }
