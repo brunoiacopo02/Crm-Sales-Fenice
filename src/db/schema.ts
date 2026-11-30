@@ -121,6 +121,14 @@ export const users = pgTable('users', {
     // resto aspetta nella scorta (src/lib/diretta/scorta.ts). false = come prima.
     scortaAttiva: boolean('scortaAttiva').default(false).notNull(),
 
+    // Pool database di dicembre (migr. 0065, titolare 30/11/2026), regole in
+    // src/lib/poolDatabase/regole.ts. Contatore dei ridati ricevuti per la
+    // distribuzione automatica (ogni N ridati, lead dei pool): si incrementa e
+    // si azzera con un solo UPDATE ... RETURNING. Ora dell'ultima ricarica dal
+    // Pool 1 (intervallo minimo fra due ricariche dello stesso GDO).
+    poolRidatiContatore: integer('poolRidatiContatore').default(0).notNull(),
+    ricaricaPoolUltimaAt: timestamp('ricaricaPoolUltimaAt', { withTimezone: true, mode: 'date' }),
+
     // Statistiche GDO: il TL/manager sceglie quali GDO contano nelle medie
     // per-GDO (App/gg, alert, scorte). Account isActive ma non operativi
     // (es. in pausa lunga) vengono esclusi dai divisori senza disattivarli.

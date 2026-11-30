@@ -31,6 +31,7 @@ import { applicaScritti, deveSbloccare, eBlackFriday, PESO_ONDATA, prioritaScort
 import { classificaEScrivi, dopoEsitoPrimaChiamata, sbloccaSeVuota, scortaAccesa } from "@/lib/diretta/scortaDb"
 import { serveScortaGenerale } from "@/lib/diretta/automatico"
 import { scortaGeneraleAccesa } from "@/lib/diretta/automaticoDb"
+import { ricaricaSeServe } from "@/lib/poolDatabase/assegnaPool"
 import { daNotificareBf, type ArrivoBf } from "@/lib/diretta/notificaBf"
 import { scriviNotificheBf } from "@/lib/diretta/notificaBfDb"
 import { assegnaBfSenzaGdoAlPiuOgniMinuto } from "@/lib/bot-fissatore/bfSenzaGdo"
@@ -80,6 +81,15 @@ async function checkFourthCallEligibility(gdoId: string, companyId: string, now:
 }
 
 export async function getPipelineLeads() {
+    // Ricarica dai pool (titolare 30/11/2026): se la prima lettura ha dato lead
+    // nuovi al GDO, la board si rilegge una volta sola per mostrarli subito.
+    const { ricaricati, ...dati } = await leggiPipeline(false)
+    if (ricaricati === 0) return dati
+    const { ricaricati: _secondaVolta, ...dopo } = await leggiPipeline(true)
+    return dopo
+}
+
+async function leggiPipeline(dopoRicarica: boolean) {
     const supabase = await createClient();
     const { data: { user: supabaseUser } } = await supabase.auth.getUser();
     const session = supabaseUser ? { user: { id: supabaseUser.id, role: supabaseUser.user_metadata?.role, email: supabaseUser.email, name: supabaseUser.user_metadata?.name } } : null;
@@ -557,6 +567,19 @@ export async function getPipelineLeads() {
         }
     }
 
+    // Ricarica dai pool database (titolare 30/11/2026, regole in @/lib/poolDatabase):
+    // con 5 lead o meno da chiamare in prima chiamata (mai chiamati e visibili,
+    // contati qui come li mostra la board, dopo l'eventuale sblocco della
+    // riserva) il GDO riceve 20 lead (10 Pool 1 + 10 Pool 2, con compensazione), visibili. Sotto lock e con un
+    // intervallo minimo per GDO: due letture insieme non danno 40 lead.
+    // ricaricaSeServe non lancia mai; se ha assegnato, la board si rilegge una
+    // volta sola per mostrarli subito.
+    let ricaricati = 0
+    if (isGdo && !dopoRicarica) {
+        const daChiamare = primaVisibile.filter(l => l.callCount === 0).length
+        ricaricati = (await ricaricaSeServe(ctx.companyId, userId, daChiamare, now)).length
+    }
+
     // Notifica "lead Black Friday arrivato" (PO 09/11/2026), rete di sicurezza:
     // i percorsi che assegnano la scrivono subito; qui si recupera qualunque
     // arrivo BF rimasto senza (stessa chiave lead+GDO+ora di arrivo, nessun
@@ -586,6 +609,7 @@ export async function getPipelineLeads() {
         fourthCall: bfOnTop(fourthCallLeads),
         isFourthCallActive,
         recalls: bfOnTop(recoverableFirst(withDupFlag(recallsLeads))),
+        ricaricati,
     }
 }
 
@@ -997,6 +1021,10 @@ export async function updateLeadOutcome(
     // dopoEsitoPrimaChiamata), mai per gli esiti del bot; non lancia mai.
     if (!serviceCtx && lead.callCount === 0 && lead.assignedToId) {
         await dopoEsitoPrimaChiamata(ctx.companyId, lead.assignedToId, leadId, now)
+        // Ricarica dai pool database (titolare 30/11/2026): se dopo questo esito il GDO
+        // ha 5 lead o meno da chiamare, 20 dai pool (10 + 10). Conta dal DB sotto lock,
+        // non lancia mai: l'esito resta comunque salvato.
+        await ricaricaSeServe(ctx.companyId, lead.assignedToId, null, now)
     }
 
     // Un altro esito ha tolto l'appuntamento: la home Diretta rilegge subito

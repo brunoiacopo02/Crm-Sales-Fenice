@@ -11,7 +11,7 @@ import { SurveysReadOnlyPanel } from "./surveys/SurveysReadOnlyPanel"
 import { ScriptWidget } from "./ScriptWidget"
 import { ConfermeScriptWidget } from "./ConfermeScriptWidget"
 import { DirettaUiProvider } from "./diretta/DirettaUi"
-import { funnelLeggibile } from "@/lib/diretta/funnel"
+import { funnelLeggibile, funnelPerGdo } from "@/lib/diretta/funnel"
 import { dataOraBreveRoma } from "@/lib/diretta/formato"
 import { toDialablePhone } from "@/lib/phoneDial";
 
@@ -311,7 +311,7 @@ export function ContactDrawer({
             ? 'border-[#FF9330] font-semibold text-[#F2F2F2]'
             : 'border-transparent text-[#BFBFBF] hover:text-[#F2F2F2]'}`
         const etichettaEvento = (ev: any) => String(ev.label ?? getEventLabel(ev.eventType)).replace(/^[^\p{L}\p{N}]+/u, '')
-        const funnel = funnelLeggibile(lead?.funnel)
+        const funnel = funnelLeggibile(lead?.funnel, lead?.launchBucket)
         return (
             <div className="fixed inset-0 z-50 flex justify-end overflow-hidden">
                 <div className="absolute inset-0 bg-black/60" onClick={requestClose} />
@@ -570,7 +570,7 @@ export function ContactDrawer({
                             </h2>
                             {lead?.funnel && (
                                 <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-ash-200 text-ash-700 uppercase tracking-wide">
-                                    {lead.funnel}
+                                    {funnelPerGdo(lead.funnel, lead.launchBucket)}
                                 </span>
                             )}
                         </div>

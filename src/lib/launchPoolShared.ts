@@ -37,8 +37,16 @@ export async function pickAndAssignBuckets(params: {
     requests: BucketRequest[]
     selectedGdos: Array<{ id: string; displayName: string | null; name: string | null }>
     adminId?: string
+    /**
+     * true = i lead arrivano VISIBILI in prima chiamata (scortaStato 'visibile'),
+     * anche al GDO con la riserva accesa. Solo i pool database (titolare
+     * 30/11/2026, come la consegna al GDO 106 del 30/11): senza, un lead non
+     * vergine finiva nascosto in riserva dopo 20 secondi. Default false: gli
+     * altri pool restano come prima.
+     */
+    visibile?: boolean
 }): Promise<PickAssignResult> {
-    const { companyId, requests, selectedGdos, adminId } = params
+    const { companyId, requests, selectedGdos, adminId, visibile = false } = params
     const result: PickAssignResult = { assigned: {}, totalAssigned: 0 }
     const pickedByBucket: Record<string, string[]> = {}
     const pickedSottoPool: Record<string, string> = {}
@@ -106,6 +114,18 @@ export async function pickAndAssignBuckets(params: {
                         eq(leads.companyId, companyId),
                         inArray(leads.id, leadIds),
                     ))
+                if (visibile) {
+                    // UPDATE a parte: nello stesso UPDATE dell'assegnatario il
+                    // trigger leads_scorta_reset azzererebbe uno stato uguale a
+                    // prima (vedi regiaDb.ts); questo non tocca assignedToId.
+                    await tx.update(leads)
+                        .set({ scortaStato: 'visibile', scortaDal: null })
+                        .where(and(
+                            eq(leads.companyId, companyId),
+                            inArray(leads.id, leadIds),
+                            eq(leads.assignedToId, gdoId),
+                        ))
+                }
                 result.assigned[bucket][gdoId] = leadIds.length
                 result.totalAssigned += leadIds.length
             }

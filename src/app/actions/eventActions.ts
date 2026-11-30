@@ -21,6 +21,8 @@ export async function getLeadProfile(leadId: string) {
             email: leads.email,
             phone: leads.phone,
             funnel: leads.funnel,
+            // Pool di provenienza: il Pool 2 si mostra «Database con app passato» (titolare 30/11/2026).
+            launchBucket: leads.launchBucket,
             status: leads.status,
             callCount: leads.callCount,
             assignedToId: leads.assignedToId,

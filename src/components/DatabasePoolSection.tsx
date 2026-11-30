@@ -61,7 +61,7 @@ export function DatabasePoolSection() {
         } catch (e) {
             setSyncReport({
                 ok: false, imported: 0, skippedClienti: 0, skippedExisting: 0,
-                skippedNoPhone: 0, totalMonth: 0,
+                skippedNoPhone: 0, skippedListeExtra: 0, skippedScartati3nr: 0, totalMonth: 0,
                 errors: ['Errore imprevisto durante il sync: ' + String(e)],
             })
         } finally {
@@ -107,7 +107,7 @@ export function DatabasePoolSection() {
                 <div className={`p-3 rounded-lg border text-xs ${syncReport.ok ? 'bg-green-50 border-green-200 text-green-900' : 'bg-red-50 border-red-200 text-red-800'}`}>
                     <div className="font-semibold mb-1">
                         {syncReport.ok ? 'Sync completato' : 'Sync con errori'}
-                        {' — '}{syncReport.imported} importati, {syncReport.skippedClienti} esclusi perché clienti, {syncReport.skippedExisting} già presenti, {syncReport.skippedNoPhone} senza telefono (contatti del mese: {syncReport.totalMonth})
+                        {' — '}{syncReport.imported} importati, {syncReport.skippedClienti} esclusi perché clienti, {syncReport.skippedExisting} già presenti, {syncReport.skippedNoPhone} senza telefono{syncReport.skippedListeExtra > 0 ? `, ${syncReport.skippedListeExtra} esclusi per lista AC` : ''}{syncReport.skippedScartati3nr > 0 ? `, ${syncReport.skippedScartati3nr} esclusi perché scartati 3NR` : ''} (contatti del mese: {syncReport.totalMonth})
                     </div>
                     {syncReport.errors.map((e, i) => <div key={i}>{e}</div>)}
                 </div>
@@ -119,7 +119,7 @@ export function DatabasePoolSection() {
                     <table className="w-full text-xs">
                         <thead>
                             <tr className="bg-blue-50 text-ash-600 uppercase tracking-wider text-[10px]">
-                                <th className="px-3 py-2 text-left font-semibold">Mese</th>
+                                <th className="px-3 py-2 text-left font-semibold">Pool</th>
                                 <th className="px-3 py-2 text-right font-semibold">Totale</th>
                                 <th className="px-3 py-2 text-right font-semibold">Assegnati</th>
                                 <th className="px-3 py-2 text-right font-semibold">Disponibili</th>

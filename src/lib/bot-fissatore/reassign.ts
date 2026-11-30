@@ -8,6 +8,7 @@ import { dayBoundsRome } from '@/lib/dateUtils';
 import { EVENTO_RIDATO_PARCHEGGIATO } from './iaVocale';
 import { eFunnelBlackFriday, etichettaInstradato, instradamentoRidato, motivoParcheggio } from './maiConsegnato';
 import { notificaBfArrivati } from '@/lib/diretta/notificaBfDb';
+import { dopoRidatoAlGdo } from '@/lib/poolDatabase/assegnaPool';
 
 const FENICE = 'fenice';
 
@@ -85,6 +86,18 @@ export async function reassignBotLeadToHumanPool(
     const esito = await assegna(leadId, reason, botUserId, botNote, opzioni);
     // Lead Black Friday: il GDO che lo riceve lo sa subito dalla campanella (PO 09/11/2026).
     if (esito.ok && esito.assignedToId) await notificaBfArrivati([leadId]);
+    // Pool database (titolare 30/11/2026): ogni N ridati il GDO riceve anche i
+    // lead dei pool. DOPO la transazione del ridato, già chiusa: un pool vuoto o
+    // un errore non possono annullare il ridato. Solo un ridato andato davvero a
+    // un GDO (non i parcheggiati, non i senza GDO). dopoRidatoAlGdo non lancia;
+    // il catch è una seconda cintura.
+    if (esito.ok && esito.assignedToId) {
+        try {
+            await dopoRidatoAlGdo(esito.assignedToId, leadId);
+        } catch (e) {
+            console.error('[pool-ridati] dopo ridato fallito', e);
+        }
+    }
     return esito;
 }
 
