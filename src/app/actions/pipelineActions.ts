@@ -26,6 +26,7 @@ import { LANCIO_BUCKET } from "@/lib/lancio/intake"
 import { leadDelMondoDiAccount, rifiutoMondoDiverso } from "@/lib/prova/sql"
 import { daRifissareDalleConferme } from "@/lib/diretta/daRifissare"
 import { controllaAppuntamentoGdo } from "@/lib/appointmentWindow"
+import { leggiGiorniChiusi } from "@/lib/giorniChiusiDb"
 import { finestraFissaggioQuarta, mostraQuartaChiamata, scartiDalQuarta, MIN_LEAD_CHIAMATI_QUARTA } from "@/lib/diretta/quartaChiamata"
 import { applicaScritti, deveSbloccare, eBlackFriday, PESO_ONDATA, prioritaScorta, rangoOndata, visibileInPrimaChiamata, type LeadScorta } from "@/lib/diretta/scorta"
 import { classificaEScrivi, dopoEsitoPrimaChiamata, sbloccaSeVuota, scortaAccesa } from "@/lib/diretta/scortaDb"
@@ -785,7 +786,7 @@ export async function updateLeadOutcome(
     // `serviceCtx`, e li' `actorRole` e' un 'GDO' di comodo), Conferme,
     // Manager, Admin, TL. I richiami non sono appuntamenti: non si toccano.
     if (!serviceCtx && actorRole === 'GDO' && outcome === 'APPUNTAMENTO') {
-        const finestra = controllaAppuntamentoGdo(date ?? null, new Date())
+        const finestra = controllaAppuntamentoGdo(date ?? null, new Date(), await leggiGiorniChiusi())
         if (!finestra.ok) return { success: false, error: finestra.error }
     }
 

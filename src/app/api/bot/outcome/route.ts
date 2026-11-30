@@ -17,6 +17,7 @@ import { DELIVERED_PUSH_RESULTS_SQL } from '@/lib/bot-fissatore/pushAudit';
 import { isSelfBooked } from '@/lib/salesPipeline/sentinel';
 import { readSalesPipelineConfig } from '@/app/actions/salesPipelineConfigActions';
 import { appointmentMoveStamp } from "@/lib/conferme/boardWindow";
+import { leggiGiorniChiusi } from '@/lib/giorniChiusiDb';
 import { SPOSTAMENTO_TRIGGER, checkDataSpostamento, checkLeadSpostabile, notaSpostamento, origineSpostamento, riapreScarto } from '@/lib/bot-fissatore/spostamentoGdo';
 import { DISDETTA_VERIFICATA_REASON, buildDisdettaVerificataNote, valutaScartoDisdetta } from '@/lib/bot-fissatore/disdettaVerificata';
 import { enqueueMarketingWebhook } from '@/lib/marketing-webhooks/enqueue';
@@ -395,7 +396,7 @@ export async function POST(req: NextRequest) {
             .limit(1);
         const origine = origineSpostamento(assigneeIsBot);
         const leadCheck = checkLeadSpostabile({ ...lead, assigneeIsBot }, !!giaSpostato, now);
-        const dataCheck = leadCheck.ok ? checkDataSpostamento(date!, lead.appointmentDate, now) : leadCheck;
+        const dataCheck = leadCheck.ok ? checkDataSpostamento(date!, lead.appointmentDate, now, await leggiGiorniChiusi()) : leadCheck;
         if (!dataCheck.ok) {
             console.warn(`[bot-fissatore] SPOSTAMENTO (${origine}) rifiutato su lead ${leadId}: ${dataCheck.motivo}`);
             return NextResponse.json({ error: 'spostamento_rifiutato', motivo: dataCheck.motivo }, { status: 409 });
