@@ -4,6 +4,8 @@
  *  - distribuzione_pool_ridati: ogni `ogni` ridati a un GDO, `n` lead per pool allo stesso GDO.
  *  - ricarica_pool_gdo: GDO a `soglia` o meno lead da chiamare in prima chiamata → `n` per pool,
  *    al massimo una ricarica ogni `intervalloMinuti` per GDO.
+ *    `turno`: elenco di finestre (ora di Roma), nel formato nuovo lun-ven 13:30-20:00 + sabato 10:00-16:30;
+ *    il valore iniziale scritto da questo script lo contiene già (il formato vecchio a finestra sola si legge ancora).
  *  `compensa`: se un pool non ne ha abbastanza, i mancanti si prendono dall'altro.
  *
  *   node --import tsx --env-file=.env.local scripts/diretta/pool-impostazioni.ts              (mostra oggi e cosa scriverebbe)

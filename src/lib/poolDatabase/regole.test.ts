@@ -191,24 +191,59 @@ test('distribuzione 3 → 5: un pool vuoto, il lead che manca si prende dall\'al
     assert.deepEqual(conta(await pescaCompensata(DIS, false, poolFinti({ P1: 0, P2: 50 }).pesca)), { P1: 0, P2: 1 })
 })
 
-test('turno GDO: lun-sab 13:30-20:00 ora di Roma, ora legale compresa', () => {
+test('turno GDO: lun-ven 13:30-20:00, sabato 10:00-16:30, ora di Roma, ora legale compresa', () => {
+    const fuori = (iso: string) => assert.equal(nelTurno(TURNO_GDO, new Date(iso)), false, iso)
+    const dentro = (iso: string) => assert.equal(nelTurno(TURNO_GDO, new Date(iso)), true, iso)
     // Martedì 1/12/2026 (ora solare, UTC+1)
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T12:29:00Z')), false) // 13:29
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T12:30:00Z')), true)  // 13:30
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T18:59:00Z')), true)  // 19:59
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-01T19:00:00Z')), false) // 20:00
-    // Sabato 5/12 sì, domenica 6/12 no
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-05T15:00:00Z')), true)
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-12-06T15:00:00Z')), false)
-    // Giugno (ora legale, UTC+2): 13:30 Roma = 11:30 UTC
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-06-02T11:30:00Z')), true)
-    assert.equal(nelTurno(TURNO_GDO, new Date('2026-06-02T11:29:00Z')), false)
+    fuori('2026-12-01T12:29:00Z')  // 13:29
+    dentro('2026-12-01T12:30:00Z') // 13:30
+    dentro('2026-12-01T18:59:00Z') // 19:59
+    fuori('2026-12-01T19:00:00Z')  // 20:00
+    // Lunedì 30/11: 13:00 fuori, 14:00 dentro
+    fuori('2026-11-30T12:00:00Z')
+    dentro('2026-11-30T13:00:00Z')
+    // Sabato 5/12: 10:00-16:30
+    fuori('2026-12-05T08:59:00Z')  // 09:59
+    dentro('2026-12-05T09:00:00Z') // 10:00
+    dentro('2026-12-05T09:30:00Z') // 10:30
+    dentro('2026-12-05T15:29:00Z') // 16:29
+    fuori('2026-12-05T15:30:00Z')  // 16:30
+    fuori('2026-12-05T16:00:00Z')  // 17:00
+    // Il sabato non eredita l'orario feriale: 18:00 fuori
+    fuori('2026-12-05T17:00:00Z')
+    // Domenica 6/12 mai
+    fuori('2026-12-06T10:00:00Z')
+    fuori('2026-12-06T15:00:00Z')
+    // Giugno (ora legale, UTC+2): martedì 13:30 Roma = 11:30 UTC; sabato 10:00 Roma = 08:00 UTC
+    dentro('2026-06-02T11:30:00Z')
+    fuori('2026-06-02T11:29:00Z')
+    dentro('2026-06-06T08:00:00Z')
+    fuori('2026-06-06T07:59:00Z')
+    fuori('2026-06-06T14:30:00Z')  // 16:30
+    // Cambio ora legale: sabato 28/3/2026 ancora solare (UTC+1), sabato 4/4 legale (UTC+2)
+    dentro('2026-03-28T09:00:00Z') // 10:00 CET
+    fuori('2026-03-28T08:59:00Z')
+    dentro('2026-10-24T08:00:00Z') // sabato 24/10 ancora legale: 10:00 CEST
+    fuori('2026-10-24T07:59:00Z')
+    dentro('2026-10-31T09:00:00Z') // sabato 31/10 solare dal 25/10: 10:00 CET
+    fuori('2026-10-31T08:59:00Z')
 })
 
-test('ricarica: turno da impostazione, default lun-sab 13:30-20:00, turno sbagliato = spenta', () => {
+test('turno: formato vecchio a finestra sola ancora valido', () => {
+    const r = parseRicarica('{"attivo":true,"pool":[{"bucket":"DB_2026_09","n":10}],"turno":{"giorni":[1,2,3,4,5],"da":"13:30","a":"20:00"}}')
+    assert.equal(r.attivo, true)
+    assert.deepEqual(r.turno, [{ giorni: [1, 2, 3, 4, 5], da: '13:30', a: '20:00' }])
+    assert.equal(nelTurno(r.turno, new Date('2026-12-05T10:00:00Z')), false) // sabato 11:00: nel vecchio formato non c'è
+    const n = parseRicarica(JSON.stringify({ attivo: true, pool: [{ bucket: 'DB_2026_09', n: 10 }], turno: TURNO_GDO }))
+    assert.deepEqual(n.turno, TURNO_GDO)
+    assert.equal(parseRicarica('{"attivo":true,"pool":[],"turno":[]}').attivo, false)
+    assert.equal(parseRicarica('{"attivo":true,"pool":[],"turno":[{"giorni":[6],"da":"10:00","a":"16:30"},{"giorni":[9],"da":"10:00","a":"16:30"}]}').attivo, false)
+})
+
+test('ricarica: turno da impostazione, default lun-ven 13:30-20:00 + sab 10:00-16:30, turno sbagliato = spenta', () => {
     assert.deepEqual(parseRicarica('{"attivo":true,"pool":[{"bucket":"DB_2026_09","n":10}]}').turno, TURNO_GDO)
     const t = parseRicarica('{"attivo":true,"pool":[{"bucket":"DB_2026_09","n":10}],"turno":{"giorni":[1,2,3,4,5],"da":"09:00","a":"18:00"}}')
-    assert.deepEqual(t.turno, { giorni: [1, 2, 3, 4, 5], da: '09:00', a: '18:00' })
+    assert.deepEqual(t.turno, [{ giorni: [1, 2, 3, 4, 5], da: '09:00', a: '18:00' }])
     assert.equal(t.attivo, true)
     assert.equal(parseRicarica('{"attivo":true,"pool":[],"turno":{"giorni":[8],"da":"09:00","a":"18:00"}}').attivo, false)
     assert.equal(parseRicarica('{"attivo":true,"pool":[],"turno":{"giorni":[1],"da":"20:00","a":"13:30"}}').attivo, false)
