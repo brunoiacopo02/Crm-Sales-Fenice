@@ -26,8 +26,12 @@ import type { AzioneDatabase } from '@/lib/marketingQueue/database'
 /** Chiave in `appSettings` del CRM (JSON). Assente o illeggibile = spento. */
 export const POOL_AL_BOT_KEY = 'pool_al_bot'
 
-/** Prefisso delle infornate mensili: `DATABASE_POOL_BOT_` + AAAAMM. */
+/** Prefisso delle infornate mensili: `DATABASE_POOL_BOT_` + AAAAMM (3NR: `DATABASE_POOL_BOT_3NR_` + AAAAMM). */
 export const PREFISSO_BATCH_POOL_BOT = 'DATABASE_POOL_BOT_'
+/** Il tratto delle infornate dei pool 3NR (titolare 30/11/2026). */
+export const TRATTO_BATCH_3NR = '3NR_'
+/** Prefisso dei bucket dei pool 3NR (`DB_3NR_2026_10`): stessa regola del bot (`ePool3nr`). */
+export const PREFISSO_BUCKET_3NR = 'DB_3NR_'
 
 /** Evento della prenotazione (oltre ad ASSIGNED) e del rilascio al pool. */
 export const VIA_PRENOTAZIONE = 'pool_al_bot_prenotazione'
@@ -47,11 +51,42 @@ export interface ConfigPoolAlBot {
 
 export const CONFIG_POOL_SPENTO: ConfigPoolAlBot = { attivo: false, batch: [], scaglione: SCAGLIONE_POOL_DEFAULT }
 
-/** Infornata mensile valida: `DATABASE_POOL_BOT_AAAAMM` con un mese vero. */
+/** Infornata mensile valida: `DATABASE_POOL_BOT_AAAAMM` (o `DATABASE_POOL_BOT_3NR_AAAAMM`) con un mese vero. */
 export function eBatchPoolBot(b: unknown): b is string {
     if (typeof b !== 'string') return false
-    const m = new RegExp(`^${PREFISSO_BATCH_POOL_BOT}(\\d{4})(\\d{2})$`).exec(b)
+    const m = new RegExp(`^${PREFISSO_BATCH_POOL_BOT}(?:${TRATTO_BATCH_3NR})?(\\d{4})(\\d{2})$`).exec(b)
     return !!m && Number(m[2]) >= 1 && Number(m[2]) <= 12
+}
+
+/** Infornata dei pool 3NR (`DATABASE_POOL_BOT_3NR_AAAAMM`). */
+export function eBatch3nr(b: unknown): boolean {
+    return eBatchPoolBot(b) && b.startsWith(`${PREFISSO_BATCH_POOL_BOT}${TRATTO_BATCH_3NR}`)
+}
+
+export function eBucket3nr(bucket: string | null | undefined): boolean {
+    return typeof bucket === 'string' && bucket.toUpperCase().startsWith(PREFISSO_BUCKET_3NR)
+}
+
+/**
+ * Bucket e infornata devono essere dello stesso tipo: un pool 3NR va solo in un'infornata
+ * 3NR (il bot lo apre col template dedicato e la sua quota), e viceversa. null = va bene.
+ */
+export function problemaBucketBatch(bucket: string, batch: string): string | null {
+    if (eBucket3nr(bucket) !== eBatch3nr(batch)) {
+        return `il bucket ${bucket} e l'infornata ${batch} non sono dello stesso tipo (3NR con DATABASE_POOL_BOT_3NR_AAAAMM, gli altri con DATABASE_POOL_BOT_AAAAMM)`
+    }
+    return null
+}
+
+/**
+ * La quota per numero del bucket, dal file del bot: `pool_quote` del bot se c'e' (es.
+ * {"DB_2026_09":3,"DB_3NR_2026_10":2}), altrimenti `pool_per_numero` (mai per un 3NR: senza
+ * `pool_quote` il bot non apre i 3NR).
+ */
+export function perNumeroDelBucket(f: FileTelefoniBot, bucket: string): number {
+    const b = bucket.toUpperCase()
+    if (f.quote) return f.quote[b] ?? 0
+    return eBucket3nr(b) ? 0 : f.perNumero
 }
 
 /**
@@ -134,6 +169,8 @@ export function problemaFile(f: FileTelefoniBot, i: { nowMs: number; origineAtte
 export interface FileTelefoniBot {
     telefoni: string[]
     perNumero: number
+    /** `pool_quote` del bot (bucket -> quota per numero); null = solo `perNumero`. */
+    quote: Record<string, number> | null
     numeri: string[]
     generatoIl: string | null
     origineNumeri: string | null
@@ -141,7 +178,7 @@ export interface FileTelefoniBot {
 
 export function leggiFileTelefoniBot(raw: unknown): FileTelefoniBot {
     if (!raw || typeof raw !== 'object') throw new Error('file dei telefoni illeggibile')
-    const o = raw as { telefoni?: unknown; generatoIl?: unknown; quota?: { perNumero?: unknown; numeri?: unknown; origineNumeri?: unknown } }
+    const o = raw as { telefoni?: unknown; generatoIl?: unknown; quota?: { perNumero?: unknown; numeri?: unknown; origineNumeri?: unknown; quote?: unknown } }
     if (!Array.isArray(o.telefoni)) throw new Error('file dei telefoni senza `telefoni`')
     const telefoni: string[] = []
     for (const t of o.telefoni) {
@@ -153,8 +190,16 @@ export function leggiFileTelefoniBot(raw: unknown): FileTelefoniBot {
     const numeri = Array.isArray(o.quota?.numeri)
         ? o.quota.numeri.map((n) => (typeof n === 'string' ? n : (n as { numero?: unknown })?.numero)).filter((n): n is string => typeof n === 'string')
         : []
+    const q = o.quota?.quote
+    let quote: Record<string, number> | null = null
+    if (q && typeof q === 'object' && !Array.isArray(q)) {
+        quote = {}
+        for (const [k, v] of Object.entries(q as Record<string, unknown>)) {
+            if (typeof v === 'number' && Number.isInteger(v) && v >= 0) quote[k.trim().toUpperCase()] = v
+        }
+    }
     return {
-        telefoni: [...new Set(telefoni)], perNumero, numeri,
+        telefoni: [...new Set(telefoni)], perNumero, quote, numeri,
         generatoIl: typeof o.generatoIl === 'string' ? o.generatoIl : null,
         origineNumeri: typeof o.quota?.origineNumeri === 'string' ? o.quota.origineNumeri : null,
     }

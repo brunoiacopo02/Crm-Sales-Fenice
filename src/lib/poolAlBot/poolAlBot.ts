@@ -21,6 +21,8 @@ export type EsitoPoolAlBot =
     | { ok: true; motivo: 'spento' | 'nessun_prenotato' }
     | { ok: false; error: string }
     | { ok: true; motivo: 'ok' | 'fermato'; spinti: number; aperti: number; rilasciati: number; chiusi: number; saltati: number; fermatoPer?: string }
+    /** Piu' infornate (settembre + 3NR, titolare 30/11/2026): un giro per ognuna. */
+    | { ok: true; motivo: 'per_infornata'; infornate: Record<string, EsitoPoolAlBot> }
 
 export async function leggiConfigPoolAlBot(): Promise<ConfigPoolAlBot> {
     const [row] = await db.select({ value: appSettings.value }).from(appSettings)
@@ -65,7 +67,22 @@ export async function eseguiPoolAlBot(): Promise<EsitoPoolAlBot> {
     if (!config.attivo) return { ok: true, motivo: 'spento' }
     const bot = await accountBotFenice()
     if (!bot) return { ok: false, error: 'account bot non trovato' }
+    if (config.batch.length === 1) return giroInfornata(config, bot)
+    // Un giro per infornata (titolare 30/11/2026): ognuna col suo scaglione e il suo "non
+    // adesso". Il 3NR spento o non approvato ferma solo il suo giro, non settembre; la quota
+    // di settembre piena non ferma il 3NR.
+    const infornate: Record<string, EsitoPoolAlBot> = {}
+    for (const b of config.batch) {
+        try {
+            infornate[b] = await giroInfornata({ ...config, batch: [b] }, bot)
+        } catch (e) {
+            infornate[b] = { ok: false, error: e instanceof Error ? e.message : 'errore' }
+        }
+    }
+    return { ok: true, motivo: 'per_infornata', infornate }
+}
 
+async function giroInfornata(config: ConfigPoolAlBot, bot: { id: string }): Promise<EsitoPoolAlBot> {
     const lista = await leggiPrenotati(config, bot, config.scaglione)
     if (lista.length === 0) return { ok: true, motivo: 'nessun_prenotato' }
 
