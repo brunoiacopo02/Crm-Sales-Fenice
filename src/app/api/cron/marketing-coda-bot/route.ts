@@ -6,6 +6,7 @@ import { leads, users, leadEvents } from '@/db/schema'
 import { pushLeadToBot } from '@/lib/bot-fissatore/push'
 import { MARKETING_QUEUE_BUCKET } from '@/lib/marketingQueue/applica'
 import { eseguiDatabaseAlBot } from '@/lib/marketingQueue/databaseAlBot'
+import { eseguiPoolAlBot } from '@/lib/poolAlBot/poolAlBot'
 import { segnoDatabaseSql } from '@/lib/marketingQueue/database'
 import { leggiConfigCodaAlBot, pianificaCodaAlBot, funnelPerIlBot, finestraCodaAlBot, type CandidatoCoda } from '@/lib/marketingQueue/alBot'
 
@@ -179,5 +180,14 @@ export async function GET(req: Request) {
         console.error('[database-al-bot] giro fallito', e)
         database = { ok: false, error: e instanceof Error ? e.message : 'errore' }
     }
-    return NextResponse.json({ ...esito, database }, { status: esito.ok ? 200 : 500 })
+    // Parte del pool database riservata al bot (titolare 30/11/2026): giro a parte, SPENTO
+    // salvo `appSettings.pool_al_bot`. Dopo il marketing; un suo errore non tocca gli altri.
+    let pool: Awaited<ReturnType<typeof eseguiPoolAlBot>>
+    try {
+        pool = await eseguiPoolAlBot()
+    } catch (e) {
+        console.error('[pool-al-bot] giro fallito', e)
+        pool = { ok: false, error: e instanceof Error ? e.message : 'errore' }
+    }
+    return NextResponse.json({ ...esito, database, pool }, { status: esito.ok ? 200 : 500 })
 }
