@@ -1,14 +1,14 @@
 'use server'
 
 import { db } from "@/db"
-import { leads } from "@/db/schema"
-import { and, eq } from "drizzle-orm"
+import { leadEvents, leads } from "@/db/schema"
+import { and, desc, eq } from "drizzle-orm"
 import { createClient } from "@/utils/supabase/server"
 import { logLeadEvent } from "@/lib/eventLogger"
 import { currentTenant, assertSalesArea } from '@/lib/tenancy'
 import { sendSerenamenteTemplate, SERENAMENTE_TEMPLATE_NR, SERENAMENTE_TEMPLATE_AUTOCONFERMA } from "@/lib/serenamenteMessaging"
 import { sendAgendaViaBot, type AgendaEsito } from "@/lib/agendaBot"
-import { MESSAGGIO_NUMERO_SENZA_WHATSAPP, type AgendaMotivo } from "@/lib/agendaMotivo"
+import { MESSAGGIO_NUMERO_SENZA_WHATSAPP, MESSAGGIO_STESSO_NUMERO_IN_ATTESA, stessoNumeroWhatsapp, type AgendaMotivo } from "@/lib/agendaMotivo"
 import { accountDiProva } from "@/lib/prova/sql"
 import { erroreMondoDiverso, stessoMondo } from "@/lib/prova/regole"
 
@@ -185,6 +185,21 @@ export async function sendAgendaToLead(
 
     const whatsappPhone = normalizzaWhatsapp(options.whatsappPhone)
     if (whatsappPhone === null) return { success: false, error: 'Numero WhatsApp non valido: scrivilo solo con le cifre, es. 3281234567.' }
+
+    // Consegna non ancora confermata ('inviato'): sullo STESSO numero il reinvio
+    // arriverebbe doppio appena il lead torna online, quindi resta bloccato. Su un
+    // numero DIVERSO (il lead ne ha dato un altro) si può (titolare 01/12/2026).
+    if (lead.agendaStatus === 'inviato') {
+        const [ultimo] = await db.select({ metadata: leadEvents.metadata })
+            .from(leadEvents)
+            .where(and(eq(leadEvents.leadId, lead.id), eq(leadEvents.eventType, 'AGENDA_SENT')))
+            .orderBy(desc(leadEvents.timestamp))
+            .limit(1)
+        const numeroPrecedente = (ultimo?.metadata as { whatsappPhone?: string | null } | null)?.whatsappPhone || lead.phone
+        if (stessoNumeroWhatsapp(whatsappPhone || lead.phone, numeroPrecedente)) {
+            return { success: false, error: MESSAGGIO_STESSO_NUMERO_IN_ATTESA }
+        }
+    }
 
     if (process.env.AGENDA_CHANNEL === 'bot') {
         return sendAgendaViaBotChannel(lead, { ...options, whatsappPhone }, supabaseUser.id, ctx.companyId)
