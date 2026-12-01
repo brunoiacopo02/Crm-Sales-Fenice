@@ -7,6 +7,7 @@ import { sendAgendaSerenamente } from "@/app/actions/serenamenteAgendaActions"
 import { useSalesCompany } from "@/components/providers/SalesCompanyProvider"
 import { useRouter } from "next/navigation"
 import { dataOraRoma } from "@/lib/diretta/formato"
+import { stessoNumeroWhatsapp } from "@/lib/agendaMotivo"
 
 /** Esito dell'ultimo invio. Volutamente senza riferimenti al canale sottostante. */
 export type AgendaStatus = 'consegnato' | 'inviato' | 'fallito'
@@ -59,13 +60,14 @@ export function AgendaButton({ leadId, leadName, leadPhone, agendaSentAt, agenda
     const alreadySent = !!agendaSentAt || sentNowStatus === 'consegnato' || sentNowStatus === 'inviato'
 
     // 'inviato' = partito ma consegna non confermata (tipicamente telefono spento).
-    // Un reinvio arriverebbe doppio appena il lead torna online, quindi si blocca.
+    // Un reinvio sullo STESSO numero arriverebbe doppio appena il lead torna online,
+    // quindi si blocca; su un ALTRO numero WhatsApp invece si può (titolare 01/12/2026):
+    // la finestra si apre e chiede il numero nuovo.
     const isLocked = status === 'inviato'
     const isFailed = status === 'fallito'
 
     const handleOpen = (e: React.MouseEvent) => {
         e.stopPropagation()
-        if (isLocked) return
         setShowModal(true)
         setLavora(null)
         setHaFamiglia(null)
@@ -159,10 +161,13 @@ export function AgendaButton({ leadId, leadName, leadPhone, agendaSentAt, agenda
         }
     }
 
-    const canSubmit = (offertaDelMese || (lavora !== null && haFamiglia !== null)) && !loading
+    // Con la consegna in sospeso serve un numero WhatsApp diverso da quello del CRM
+    // (il controllo vero, anche sull'ultimo numero usato, lo fa il server).
+    const numeroNuovoOk = !isLocked || (whatsapp.trim() !== '' && !stessoNumeroWhatsapp(whatsapp, leadPhone))
+    const canSubmit = (offertaDelMese || (lavora !== null && haFamiglia !== null)) && numeroNuovoOk && !loading
 
     const buttonClass = isLocked
-        ? 'border-amber-300 bg-amber-50 text-amber-700 cursor-not-allowed'
+        ? 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
         : isFailed
             ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100'
             : alreadySent
@@ -174,7 +179,7 @@ export function AgendaButton({ leadId, leadName, leadPhone, agendaSentAt, agenda
     const buttonTitle = isSerenamente
         ? "Invia agenda Serenamente"
         : isLocked
-            ? "Il messaggio è partito ma la consegna non è confermata (telefono spento o offline). Arriverà da solo appena il lead torna online: non reinviare, riceverebbe tutto doppio."
+            ? "Il messaggio è partito ma la consegna non è confermata (telefono spento o offline). Sullo stesso numero non reinviare, riceverebbe tutto doppio. Se il lead ha WhatsApp su un altro numero, clicca e scrivilo."
             : isFailed
                 ? "L'ultimo invio non è andato a buon fine — clicca per riprovare"
                 : alreadySent
@@ -197,7 +202,7 @@ export function AgendaButton({ leadId, leadName, leadPhone, agendaSentAt, agenda
             <button
                 type="button"
                 onClick={isSerenamente ? handleDirectSend : handleOpen}
-                disabled={(isSerenamente && loading) || isLocked}
+                disabled={isSerenamente && (loading || isLocked)}
                 className={variant === 'diretta' ? direttaClass : variant === 'diretta-testo' ? direttaTestoClass : `flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${buttonClass}`}
                 title={buttonTitle}
                 aria-label={variant === 'diretta' ? etichetta : undefined}
@@ -219,6 +224,7 @@ export function AgendaButton({ leadId, leadName, leadPhone, agendaSentAt, agenda
                     agendaSentAt={agendaSentAt ?? null}
                     alreadySent={alreadySent}
                     isFailed={isFailed}
+                    isLocked={isLocked}
                     lavora={lavora}
                     setLavora={setLavora}
                     haFamiglia={haFamiglia}
@@ -277,7 +283,13 @@ export function AgendaButton({ leadId, leadName, leadPhone, agendaSentAt, agenda
                                 </div>
                             )}
 
-                            {alreadySent && !isFailed && !successMsg && (
+                            {isLocked && !successMsg && (
+                                <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg px-3 py-2">
+                                    ⚠️ La consegna dell&apos;agenda non è ancora confermata: sullo stesso numero non reinviarla, arriverebbe doppia. Se il lead ha WhatsApp su un <strong>altro numero</strong>, scrivilo qui sotto e invia.
+                                </div>
+                            )}
+
+                            {alreadySent && !isFailed && !isLocked && !successMsg && (
                                 <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg px-3 py-2">
                                     ⚠️ Agenda già inviata il <strong>{new Date(agendaSentAt!).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}</strong>. Procedi solo se il lead non l'ha ricevuta.
                                 </div>
@@ -514,6 +526,7 @@ function AgendaModalDiretta(p: {
     agendaSentAt: Date | null
     alreadySent: boolean
     isFailed: boolean
+    isLocked: boolean
     lavora: boolean | null
     setLavora: (v: boolean) => void
     haFamiglia: boolean | null
@@ -574,7 +587,16 @@ function AgendaModalDiretta(p: {
                         </div>
                     )}
 
-                    {p.alreadySent && !p.isFailed && !p.successMsg && (
+                    {p.isLocked && !p.successMsg && (
+                        <div className="flex items-start gap-2 rounded-lg border-2 border-[#FF9330] px-3 py-2.5 text-[13px] text-[#F2F2F2]">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#FF9330]" strokeWidth={1.75} aria-hidden="true" />
+                            <div>
+                                La consegna dell&apos;agenda non è ancora confermata: sullo stesso numero non reinviarla, arriverebbe doppia. Se il lead ha WhatsApp su un <strong className="font-semibold">altro numero</strong>, scrivilo qui sotto e invia.
+                            </div>
+                        </div>
+                    )}
+
+                    {p.alreadySent && !p.isFailed && !p.isLocked && !p.successMsg && (
                         <div className="flex items-start gap-2 rounded-lg bg-[#262626] px-3 py-2.5 text-[13px] text-[#BFBFBF]">
                             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#FF9330]" strokeWidth={1.75} aria-hidden="true" />
                             <div>
