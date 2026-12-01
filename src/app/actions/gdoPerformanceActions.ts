@@ -9,6 +9,7 @@ import { countPresences } from "@/lib/presenceCounting";
 import { currentTenant, assertSalesArea } from "@/lib/tenancy";
 import { isRealGdo, DEFAULT_DAILY_APPT_TARGET } from "@/lib/kpi/canon";
 import { monthBoundsRome, dayBoundsRome, weekBoundsRome, toRomeDateStr } from "@/lib/dateUtils";
+import { settimaneIntereDelMese } from "@/lib/kpi/settimaneMese";
 import { getMinCallsPerDay } from "@/app/actions/managerAdvancedActions";
 import { accountVero, leadVero } from "@/lib/prova/sql";
 import { leggiInizioAccount } from "@/lib/diretta/vistaDa";
@@ -120,6 +121,14 @@ export async function getManagerGdoTables(monthString: string) {
     const inizio = await leggiInizioAccount();
     const leadSuo = sqlLeadConta(inizio, leads);
 
+    // Righe settimanali su settimane INTERE lun-dom (titolare 1/12/2026): la
+    // Week 1 di dicembre va da lunedì 30/11 a domenica 6/12. Confermati,
+    // presenze e chiusure si leggono quindi sull'intervallo delle settimane
+    // (che contiene il mese); totali e funnel restano sul mese (vedi bucketInto).
+    const weeks = settimaneIntereDelMese(monthString);
+    const calStart = weeks[0].start;
+    const calEnd = new Date(weeks[weeks.length - 1].end.getTime() + 1); // esclusivo
+
     const [monthLeads, calledLeads, presenceLeads, confirmedLeads, closedLeads] = await Promise.all([
         db.select().from(leads).where(
             and(
@@ -171,8 +180,8 @@ export async function getManagerGdoTables(monthString: string) {
                 leadSuo,
                 eq(leads.confirmationsOutcome, 'confermato'),
                 isNotNull(leads.presentedAt),
-                gte(leads.presentedAt, startObj),
-                lt(leads.presentedAt, endObj)
+                gte(leads.presentedAt, calStart),
+                lt(leads.presentedAt, calEnd)
             )),
         // Confermati del mese (allineamento PO 2026-07-17): attribuiti al giorno
         // dell'APPUNTAMENTO confermato — stessa dimensione delle presenze, così
@@ -188,8 +197,8 @@ export async function getManagerGdoTables(monthString: string) {
                 leadSuo,
                 eq(leads.confirmationsOutcome, 'confermato'),
                 isNotNull(leads.appointmentDate),
-                gte(leads.appointmentDate, startObj),
-                lt(leads.appointmentDate, endObj)
+                gte(leads.appointmentDate, calStart),
+                lt(leads.appointmentDate, calEnd)
             )),
         // Chiusure del mese: data esito venditore (regola canonica chiusure).
         // presentedAt serve SOLO per il numeratore di percClosed (vedi sotto):
@@ -208,12 +217,12 @@ export async function getManagerGdoTables(monthString: string) {
                 sql`LOWER(${leads.salespersonOutcome}) = 'chiuso'`,
                 nonUpsellSql(), // upsell (migr. 0064): non è una chiusura
                 isNotNull(leads.salespersonOutcomeAt),
-                gte(leads.salespersonOutcomeAt, startObj),
-                lt(leads.salespersonOutcomeAt, endObj)
+                gte(leads.salespersonOutcomeAt, calStart),
+                lt(leads.salespersonOutcomeAt, calEnd)
             ))
     ]);
 
-    const weeks = getMonthWeeks(monthString);
+    const nelMese = (d: Date) => d >= startObj && d < endObj;
 
     const gdoStatsMap: Record<string, any> = {};
 
@@ -265,12 +274,16 @@ export async function getManagerGdoTables(monthString: string) {
             const d = dateOf(lead);
             if (!d) continue;
             const gdoStats = gdoStatsMap[lead.assignedToId];
-            const f = lead.funnel || 'ALTRO';
-            if (!gdoStats.funnelStats[f]) {
-                gdoStats.funnelStats[f] = { fissati: 0, confermati: 0, presenziati: 0, chiusi: 0, chiusiConPresenza: 0 };
+            // Totali e funnel: solo il mese (le righe lette fuori mese servono
+            // alle settimane a cavallo, non devono toccare i totali mensili).
+            if (nelMese(d)) {
+                const f = lead.funnel || 'ALTRO';
+                if (!gdoStats.funnelStats[f]) {
+                    gdoStats.funnelStats[f] = { fissati: 0, confermati: 0, presenziati: 0, chiusi: 0, chiusiConPresenza: 0 };
+                }
+                gdoStats.funnelStats[f][key]++;
+                gdoStats.totalStats[key]++;
             }
-            gdoStats.funnelStats[f][key]++;
-            gdoStats.totalStats[key]++;
             const wIndex = weeks.findIndex(w => isWithinInterval(d, { start: w.start, end: w.end }));
             if (wIndex !== -1) gdoStats.calendarStats[key][wIndex]++;
         }
@@ -292,6 +305,7 @@ export async function getManagerGdoTables(monthString: string) {
         // altrimenti percClosed tornerebbe a superare il 100%.
         if (lead.confirmationsOutcome !== 'confermato') continue;
         if (!lead.salespersonOutcomeAt) continue;
+        if (!nelMese(lead.salespersonOutcomeAt)) continue; // settimana a cavallo: fuori dai totali
         const gdoStats = gdoStatsMap[lead.assignedToId];
         const f = lead.funnel || 'ALTRO';
         if (!gdoStats.funnelStats[f]) {
