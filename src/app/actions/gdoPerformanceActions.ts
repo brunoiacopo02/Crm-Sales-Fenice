@@ -16,6 +16,7 @@ import { leggiInizioAccount } from "@/lib/diretta/vistaDa";
 import { sqlLeadConta, sqlRigaConta } from "@/lib/diretta/inizioAccount";
 import { nonUpsellSql } from "@/lib/kpi/chiusureSql";
 import { contaComeChiusura } from "@/lib/kpi/chiusure";
+import { funnelStatistico } from "@/lib/kpi/marketingFunnels";
 
 export interface GamificationTargetInput {
     month: string;
@@ -153,6 +154,7 @@ export async function getManagerGdoTables(monthString: string) {
             leadId: callLogs.leadId,
             userId: callLogs.userId,
             funnel: leads.funnel,
+            launchBucket: leads.launchBucket,
         }).from(callLogs)
             .innerJoin(leads, eq(leads.id, callLogs.leadId))
             .where(and(
@@ -173,6 +175,7 @@ export async function getManagerGdoTables(monthString: string) {
         db.select({
             assignedToId: leads.assignedToId,
             funnel: leads.funnel,
+            launchBucket: leads.launchBucket,
             presentedAt: leads.presentedAt,
         }).from(leads)
             .where(and(
@@ -190,6 +193,7 @@ export async function getManagerGdoTables(monthString: string) {
         db.select({
             assignedToId: leads.assignedToId,
             funnel: leads.funnel,
+            launchBucket: leads.launchBucket,
             appointmentDate: leads.appointmentDate,
         }).from(leads)
             .where(and(
@@ -207,6 +211,7 @@ export async function getManagerGdoTables(monthString: string) {
         db.select({
             assignedToId: leads.assignedToId,
             funnel: leads.funnel,
+            launchBucket: leads.launchBucket,
             salespersonOutcomeAt: leads.salespersonOutcomeAt,
             presentedAt: leads.presentedAt,
             confirmationsOutcome: leads.confirmationsOutcome,
@@ -249,7 +254,7 @@ export async function getManagerGdoTables(monthString: string) {
         if (!lead.assignedToId || !gdoStatsMap[lead.assignedToId]) return;
 
         const gdoStats = gdoStatsMap[lead.assignedToId];
-        const f = lead.funnel || 'ALTRO';
+        const f = funnelStatistico(lead.funnel, lead.launchBucket) || 'ALTRO';
 
         if (!gdoStats.funnelStats[f]) {
             gdoStats.funnelStats[f] = { fissati: 0, confermati: 0, presenziati: 0, chiusi: 0, chiusiConPresenza: 0 };
@@ -264,7 +269,7 @@ export async function getManagerGdoTables(monthString: string) {
     // Allineamento dimensioni (PO 2026-07-17): confermati e presenze al giorno
     // dell'APPUNTAMENTO, chiusure alla data dell'esito venditore. Così sulle
     // righe settimanali conferme e presenze sono confrontabili riga per riga.
-    const bucketInto = <T extends { assignedToId: string | null; funnel: string | null }>(
+    const bucketInto = <T extends { assignedToId: string | null; funnel: string | null; launchBucket: string | null }>(
         arr: T[],
         dateOf: (lead: T) => Date | null,
         key: 'confermati' | 'presenziati' | 'chiusi',
@@ -277,7 +282,7 @@ export async function getManagerGdoTables(monthString: string) {
             // Totali e funnel: solo il mese (le righe lette fuori mese servono
             // alle settimane a cavallo, non devono toccare i totali mensili).
             if (nelMese(d)) {
-                const f = lead.funnel || 'ALTRO';
+                const f = funnelStatistico(lead.funnel, lead.launchBucket) || 'ALTRO';
                 if (!gdoStats.funnelStats[f]) {
                     gdoStats.funnelStats[f] = { fissati: 0, confermati: 0, presenziati: 0, chiusi: 0, chiusiConPresenza: 0 };
                 }
@@ -307,7 +312,7 @@ export async function getManagerGdoTables(monthString: string) {
         if (!lead.salespersonOutcomeAt) continue;
         if (!nelMese(lead.salespersonOutcomeAt)) continue; // settimana a cavallo: fuori dai totali
         const gdoStats = gdoStatsMap[lead.assignedToId];
-        const f = lead.funnel || 'ALTRO';
+        const f = funnelStatistico(lead.funnel, lead.launchBucket) || 'ALTRO';
         if (!gdoStats.funnelStats[f]) {
             gdoStats.funnelStats[f] = { fissati: 0, confermati: 0, presenziati: 0, chiusi: 0, chiusiConPresenza: 0 };
         }
@@ -321,7 +326,7 @@ export async function getManagerGdoTables(monthString: string) {
         if (!lead.userId || !gdoStatsMap[lead.userId]) continue;
         const g = gdoStatsMap[lead.userId];
         g.leadChiamati++;
-        const f = lead.funnel || 'ALTRO';
+        const f = funnelStatistico(lead.funnel, lead.launchBucket) || 'ALTRO';
         g.leadChiamatiFunnel[f] = (g.leadChiamatiFunnel[f] || 0) + 1;
     }
 
