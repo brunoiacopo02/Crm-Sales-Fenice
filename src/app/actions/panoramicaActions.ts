@@ -13,6 +13,8 @@ import {
     parseYearMonth,
 } from "@/lib/workingDaysUtils";
 import { stageHits } from "@/lib/kpi/funnelStages";
+import { funnelStatistico, FUNNEL_DATABASE_APP_PASSATO } from "@/lib/kpi/marketingFunnels";
+import { PREFISSO_BUCKET_3NR } from "@/lib/poolAlBot/regole";
 import { nonUpsellSql } from "@/lib/kpi/chiusureSql";
 import { contaNeiKpiSql, fuoriDalMagazzinoSql } from "@/lib/intakeBatch";
 import { leadVero } from "@/lib/prova/sql";
@@ -971,7 +973,8 @@ async function getCrmFunnelCounts(
 
     const map = new Map<string, CrmCounts>();
     for (const l of rows) {
-        const funnel = (l.funnel ?? '').toUpperCase();
+        // I 3NR hanno la riga «DATABASE APP PASSATO» (titolare 03/12/2026).
+        const funnel = funnelStatistico(l.funnel, l.launchBucket);
         if (!funnel || funnel === 'TEST') continue;
         let bucket = map.get(funnel);
         if (!bucket) {
@@ -1073,7 +1076,7 @@ async function getLeadSplitByFunnel(
 
     const map = new Map<string, LeadSplit>();
     for (const r of rows) {
-        const funnel = r.funnel;
+        const funnel = funnelStatistico(r.funnel, r.bucket);
         if (!funnel || funnel === 'TEST') continue;
         let acc = map.get(funnel);
         if (!acc) {
@@ -1238,7 +1241,12 @@ async function funnelOverviewForCompany(ctx: TenantContext, ym: string, persistA
                 .where(and(
                     eq(leads.companyId, ctx.companyId),
                     leadVero(),
-                    sql`UPPER(COALESCE(${leads.funnel}, '')) = ${b.funnelName}`,
+                    // Stessa chiave di funnelStatistico: i 3NR non finiscono nella baseline
+                    // DATABASE (hanno la loro riga, titolare 03/12/2026).
+                    sql`(CASE WHEN lower(btrim(coalesce(${leads.funnel}, ''))) = 'database'
+                        AND left(coalesce(${leads.launchBucket}, ''), ${PREFISSO_BUCKET_3NR.length}) = ${PREFISSO_BUCKET_3NR}::text
+                        THEN ${FUNNEL_DATABASE_APP_PASSATO}::text
+                        ELSE upper(btrim(coalesce(${leads.funnel}, ''))) END) = ${b.funnelName}`,
                     sql`${leads.createdAt} > ${b.baselineSetAt}`,
                 ));
             newLeadsByFunnel.set(b.funnelName, Number(r?.c ?? 0));
@@ -1262,7 +1270,7 @@ async function funnelOverviewForCompany(ctx: TenantContext, ym: string, persistA
         // informative e non devono far comparire righe che prima non c'erano.
 
         // Preserve a stable display order matching the Excel layout, then append any extras alphabetically
-        const CANONICAL_ORDER = ['TELEGRAM', 'JOB SIMULATOR', 'CORSO 10 ORE', 'CORSO10ORE-TK', 'ORG', 'DATABASE', 'GOOGLE', 'SOCIAL', 'TELEGRAM-TK', 'PROFESSIONI', 'BLACK FRIDAY'];
+        const CANONICAL_ORDER = ['TELEGRAM', 'JOB SIMULATOR', 'CORSO 10 ORE', 'CORSO10ORE-TK', 'ORG', 'DATABASE', 'DATABASE APP PASSATO', 'GOOGLE', 'SOCIAL', 'TELEGRAM-TK', 'PROFESSIONI', 'BLACK FRIDAY'];
         const extras = [...allFunnels].filter(f => !CANONICAL_ORDER.includes(f)).sort();
         const ordered = [...CANONICAL_ORDER.filter(f => allFunnels.has(f)), ...extras];
 
@@ -1281,7 +1289,12 @@ async function funnelOverviewForCompany(ctx: TenantContext, ym: string, persistA
 
             // leadCount = baseline assoluto (quello inserito dall'admin) + lead
             // CRM importati DOPO baselineSetAt. Se non c'è baseline → 0.
-            const leadCount = (baseline?.leadCount ?? 0) + (newLeadsByFunnel.get(funnelName) ?? 0);
+            // La riga dei 3NR (titolare 03/12/2026) senza baseline manuale prende i lead dal CRM live
+            // (stessa regola dello split), altrimenti le percentuali sarebbero tutte vuote.
+            const leadCountLive = funnelName === FUNNEL_DATABASE_APP_PASSATO && !baseline
+                ? leadSplit.nuovi + leadSplit.db + leadSplit.altro
+                : 0;
+            const leadCount = (baseline?.leadCount ?? 0) + (newLeadsByFunnel.get(funnelName) ?? 0) + leadCountLive;
             const appCount = crm.app + (baseline?.appDelta ?? 0);
             const confermeCount = crm.conferme + (baseline?.confermeDelta ?? 0);
             const trattativeCount = crm.trattative + (baseline?.trattativeDelta ?? 0);

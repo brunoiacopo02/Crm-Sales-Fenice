@@ -10,6 +10,7 @@
  * - GDO sotto target oggi/settimana (segnalazione underperformer)
  */
 
+import { funnelStatistico } from "@/lib/kpi/marketingFunnels";
 import { db } from "@/db";
 import { leads, users, monthlyLeadTargets, metaAccountDaily } from "@/db/schema";
 import { and, eq, gte, lt, lte, isNull, isNotNull, inArray, or, sql } from "drizzle-orm";
@@ -228,7 +229,7 @@ export async function getManagerOverview(): Promise<ManagerOverviewResult> {
             .sort((a, b) => a.stock - b.stock);
 
         // ── Lead nuovi oggi ──────────────────────────────────────────────────
-        const newRows = await db.select({ funnel: leads.funnel })
+        const newRows = await db.select({ funnel: leads.funnel, launchBucket: leads.launchBucket })
             .from(leads)
             .where(and(
                 eq(leads.companyId, ctx.companyId),
@@ -245,7 +246,7 @@ export async function getManagerOverview(): Promise<ManagerOverviewResult> {
             ));
         const byFunnelMap = new Map<string, number>();
         for (const r of newRows) {
-            const f = (r.funnel || 'Senza funnel').toUpperCase();
+            const f = funnelStatistico(r.funnel, r.launchBucket) || 'SENZA FUNNEL';
             byFunnelMap.set(f, (byFunnelMap.get(f) || 0) + 1);
         }
         const byFunnel = [...byFunnelMap.entries()]

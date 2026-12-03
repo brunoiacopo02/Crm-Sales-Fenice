@@ -7,7 +7,7 @@ import { currentTenant, assertSalesArea } from '@/lib/tenancy';
 import { leadIntakeAt } from '@/lib/kpi/canon';
 import { contaNeiKpi, fuoriDalMagazzinoSql } from '@/lib/intakeBatch';
 import { leadVero } from '@/lib/prova/sql';
-import { PINNED_FUNNELS, byVolumeThenName, funnelKey, orderFunnels } from '@/lib/kpi/marketingFunnels';
+import { PINNED_FUNNELS, byVolumeThenName, funnelKey, funnelStatistico, orderFunnels } from '@/lib/kpi/marketingFunnels';
 
 /**
  * Filtro dei funnel: ESCLUSIONE, non più whitelist (PO 2026-09-19).
@@ -153,7 +153,7 @@ export async function getMarketingStats(monthString: string) {
     for (const l of allLeads) {
         // Elenco derivato dai dati: un funnel mai visto prima crea la sua riga
         // invece di far sparire i lead (vecchia whitelist OFFICIAL_FUNNELS).
-        const rawFunnel = funnelKey(l.funnel);
+        const rawFunnel = funnelStatistico(l.funnel, l.launchBucket);
         const g = grouped[rawFunnel] ?? (grouped[rawFunnel] = rigaVuota(rawFunnel));
 
         // Il filtro sull'infornata anomala sta sul contatore, non nel WHERE:
@@ -348,7 +348,7 @@ export async function getMarketingStatsByGdo(monthString: string) {
 
     for (const l of allLeads) {
         // Elenco derivato dai dati, non da una whitelist (vedi getMarketingStats).
-        const rawFunnel = funnelKey(l.funnel);
+        const rawFunnel = funnelStatistico(l.funnel, l.launchBucket);
         if (!result[rawFunnel]) result[rawFunnel] = {};
 
         const assignedId = l.assignedToId || 'UNASSIGNED';

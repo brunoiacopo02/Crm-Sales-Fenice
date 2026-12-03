@@ -17,6 +17,8 @@
  * Logica pura: niente DB, niente `use server`. Così è testabile.
  */
 
+import { PREFISSO_BUCKET_3NR } from '@/lib/poolAlBot/regole';
+
 /** Funnel di test/servizio: gli unici che non entrano mai nelle statistiche. */
 export const SERVICE_FUNNELS = ['TEST', 'BLT', ''] as const;
 
@@ -31,6 +33,30 @@ export function funnelKey(funnel: string | null | undefined): string {
     // la landing si chiama 'corso-10-ore-tk'. Tutte le grafie finiscono in una
     // riga sola, separata dal Corso 10 ore normale (mai accorpata).
     if (CORSO_10_ORE_TK_GRAFIE.has(k.replace(/[\s_-]+/g, ''))) return CORSO_10_ORE_TK;
+    return k;
+}
+
+/**
+ * Riga delle statistiche per i lead dei pool 3NR (titolare 03/12/2026, strada B):
+ * nel DB restano con funnel «Database», ma ogni schermata che divide per funnel li
+ * mostra in una riga a parte, subito dopo DATABASE, per vedere cosa rende di più.
+ */
+export const FUNNEL_DATABASE_APP_PASSATO = 'DATABASE APP PASSATO';
+
+/**
+ * Funnel con cui un lead entra nelle statistiche per funnel: `funnelKey`, tranne i
+ * lead database (stessa grafia di `isDatabaseFunnel`) in un bucket 3NR, che vanno in
+ * 'DATABASE APP PASSATO'. Un 3NR passato a un altro funnel (es. BLACK FRIDAY) resta lì.
+ * Solo per le statistiche: obiettivi e divisione Nuovi/Database restano su `isDatabaseFunnel`.
+ */
+export function funnelStatistico(
+    funnel: string | null | undefined,
+    launchBucket: string | null | undefined,
+): string {
+    const k = funnelKey(funnel);
+    if (k === 'DATABASE' && (launchBucket ?? '').startsWith(PREFISSO_BUCKET_3NR)) {
+        return FUNNEL_DATABASE_APP_PASSATO;
+    }
     return k;
 }
 
@@ -65,6 +91,8 @@ export const PINNED_FUNNELS = [
     'CORSO10ORE-TK',
     'ORG',
     'DATABASE',
+    // Lead dei pool 3NR (titolare 03/12/2026): riga propria subito dopo DATABASE.
+    FUNNEL_DATABASE_APP_PASSATO,
     'TELEGRAM-TK',
     'GOOGLE',
     'SOCIAL',

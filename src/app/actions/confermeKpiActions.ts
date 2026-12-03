@@ -8,6 +8,7 @@ import { weekBoundsRome, monthBoundsRome, dayBoundsRome, toRomeDateStr, previous
 import { currentTenant, assertSalesArea, companyScope } from '@/lib/tenancy'
 import { isConfermeTl } from '@/lib/confermeTl'
 import { isFunnelClosure } from '@/lib/kpi/canon'
+import { funnelStatistico } from '@/lib/kpi/marketingFunnels'
 import { contaComeChiusura, isUpsell } from '@/lib/kpi/chiusure'
 import { leadDelMondoDiAccount, leadVero } from '@/lib/prova/sql'
 import { isConfermaAutomatica } from '@/lib/conferme/confermaAutomatica'
@@ -521,6 +522,8 @@ export type ConfermeTlOverview =
 /** Riga leads con i soli campi usati dall'aggregazione TL. */
 type TlLeadRow = {
     funnel: string | null
+    /** Bucket del pool: i 3NR hanno la riga «DATABASE APP PASSATO» (funnelStatistico). */
+    launchBucket: string | null
     appointmentDate: Date | null
     appointmentCreatedAt: Date | null
     confirmationsOutcome: string | null
@@ -605,6 +608,7 @@ export async function getConfermeTlOverview(yearMonth?: string): Promise<Conferm
 
         const fetched: TlLeadRow[] = await db.select({
             funnel: leads.funnel,
+            launchBucket: leads.launchBucket,
             appointmentDate: leads.appointmentDate,
             appointmentCreatedAt: leads.appointmentCreatedAt,
             confirmationsOutcome: leads.confirmationsOutcome,
@@ -651,7 +655,7 @@ export async function getConfermeTlOverview(yearMonth?: string): Promise<Conferm
             accumulate(totals, r, start, end)
             accumulate(prevTotals, r, prev.start, prev.end)
 
-            const key = (r.funnel || '').toUpperCase()
+            const key = funnelStatistico(r.funnel, r.launchBucket)
             let acc = byFunnel.get(key)
             if (!acc) { acc = emptyRow(key); byFunnel.set(key, acc) }
             accumulate(acc, r, start, end)

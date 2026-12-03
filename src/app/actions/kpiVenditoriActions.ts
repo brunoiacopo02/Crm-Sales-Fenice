@@ -8,12 +8,14 @@ import { currentYearMonthRome } from "@/lib/workingDaysUtils"
 import { currentTenant, assertSalesArea, companyScope } from '@/lib/tenancy';
 import { cohortClosing } from "@/lib/kpi/salesCohort"
 import { riepilogoFirme } from "@/lib/kpi/chiusure"
+import { funnelStatistico } from "@/lib/kpi/marketingFunnels"
 import { personName } from "@/lib/diretta/config"
 import { obiettiviPerVenditori } from "@/lib/venditore/obiettiviDb"
 import { haRuoloDb } from "@/lib/auth/ruoloDb"
 
 // Normalizza il funnel come nel resto del codebase: trim + UPPER, vuoto/null → SCONOSCIUTO
-const normFunnel = (f: string | null | undefined) => (f ?? '').trim().toUpperCase() || 'SCONOSCIUTO'
+// I lead dei pool 3NR hanno la voce «DATABASE APP PASSATO» (funnelStatistico, titolare 03/12/2026).
+const normFunnel = (f: string | null | undefined, bucket?: string | null) => funnelStatistico(f, bucket) || 'SCONOSCIUTO'
 
 // Sentinella per "Tutti i funnel" (mai presente nel DB, come __all__ per le aziende)
 const ALL_FUNNELS = '__all__'
@@ -104,7 +106,8 @@ export async function getVenditoriKpi(period: 'oggi' | 'settimana' | 'mese' | 'c
         presentedAt: leads.presentedAt,
         amount: leads.closeAmountEur,
         closeIsUpsell: leads.closeIsUpsell,
-        funnel: leads.funnel
+        funnel: leads.funnel,
+        launchBucket: leads.launchBucket
     }).from(leads).where(
         and(
             companyScope(ctx, leads.companyId),
@@ -128,7 +131,7 @@ export async function getVenditoriKpi(period: 'oggi' | 'settimana' | 'mese' | 'c
     // sottoinsieme — coorte delle presenze inclusa.
     const wantFunnel = funnelFilter && funnelFilter !== ALL_FUNNELS ? funnelFilter : null
     const scopedRows = wantFunnel
-        ? rows.filter(r => normFunnel(r.funnel) === wantFunnel)
+        ? rows.filter(r => normFunnel(r.funnel, r.launchBucket) === wantFunnel)
         : rows
 
     // Un lead è una "firma del periodo" se l'esito corrente è stato registrato
@@ -184,7 +187,7 @@ export async function getVenditoriFunnels(): Promise<string[]> {
     const ctx = await currentTenant();
     assertSalesArea(ctx);
 
-    const rows = await db.select({ funnel: leads.funnel }).from(leads).where(
+    const rows = await db.select({ funnel: leads.funnel, launchBucket: leads.launchBucket }).from(leads).where(
         and(
             companyScope(ctx, leads.companyId),
             isNotNull(leads.salespersonOutcome),
@@ -193,6 +196,6 @@ export async function getVenditoriFunnels(): Promise<string[]> {
     )
 
     const set = new Set<string>()
-    for (const r of rows) set.add(normFunnel(r.funnel))
+    for (const r of rows) set.add(normFunnel(r.funnel, r.launchBucket))
     return [...set].sort((a, b) => a.localeCompare(b, 'it'))
 }
