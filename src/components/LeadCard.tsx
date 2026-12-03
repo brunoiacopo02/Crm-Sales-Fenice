@@ -285,6 +285,7 @@ export const LeadCard = memo(function LeadCard({ lead, onOutcomeClick, isRowLayo
                             <ScriptWidget
                                 leadId={lead.id}
                                 funnel={lead.funnel}
+                                launchBucket={lead.launchBucket}
                                 leadEmail={lead.email}
                                 leadName={lead.name}
                                 leadPhone={lead.phone}
@@ -316,6 +317,7 @@ export const LeadCard = memo(function LeadCard({ lead, onOutcomeClick, isRowLayo
                             <ScriptWidget
                                 leadId={lead.id}
                                 funnel={lead.funnel}
+                                launchBucket={lead.launchBucket}
                                 leadEmail={lead.email}
                                 leadName={lead.name}
                                 leadPhone={lead.phone}

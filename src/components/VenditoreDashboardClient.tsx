@@ -18,6 +18,7 @@ import { LeadBriefingCard } from "@/components/venditore/LeadBriefingCard"
 import { VenditorePerformanceView } from "@/components/venditore-performance/VenditorePerformanceView"
 import { WeeklyFocusBanner } from "@/components/venditore-performance/WeeklyFocusBanner"
 import { currentYearMonthRome } from "@/lib/workingDaysUtils"
+import { funnelLeggibile } from "@/lib/diretta/funnel"
 import { StoricoTrattativeTab } from "@/components/venditore/StoricoTrattativeTab"
 import { MyPenaltiesBanner, type MyPenaltiesData } from "@/components/venditore/MyPenaltiesBanner"
 import { toDialablePhone } from "@/lib/phoneDial";
@@ -480,7 +481,7 @@ export function VenditoreDashboardClient({ sellerId }: { sellerId: string }) {
                                             </td>
                                             <td className="px-6 py-4">
                                                 <div className="inline-flex items-center px-2.5 py-1 rounded-lg bg-brand-orange-50 text-brand-orange-700 text-xs font-medium border border-brand-orange-200/50">
-                                                    {app.funnel || 'Non spec.'}
+                                                    {funnelLeggibile(app.funnel, app.launchBucket) || 'Non spec.'}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4">
@@ -544,7 +545,7 @@ export function VenditoreDashboardClient({ sellerId }: { sellerId: string }) {
                                                     <div>
                                                         <div className="font-semibold text-ash-800">{f.name}</div>
                                                         <div className="text-xs text-ash-500 mt-1">
-                                                            {f.funnel || 'Sconosciuto'} · Follow-up: {format(new Date(f.nextFollowUpDate), "dd MMM yyyy - HH:mm", { locale: it })}
+                                                            {funnelLeggibile(f.funnel, f.launchBucket) || 'Sconosciuto'} · Follow-up: {format(new Date(f.nextFollowUpDate), "dd MMM yyyy - HH:mm", { locale: it })}
                                                         </div>
                                                     </div>
                                                     <div className="flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
@@ -631,7 +632,7 @@ export function VenditoreDashboardClient({ sellerId }: { sellerId: string }) {
                                                         <div>
                                                             <div className="font-semibold text-ash-800">{f.name}</div>
                                                             <div className="text-xs text-ash-500 mt-1 flex items-center gap-2">
-                                                                <span>{f.funnel || 'Sconosciuto'}</span>
+                                                                <span>{funnelLeggibile(f.funnel, f.launchBucket) || 'Sconosciuto'}</span>
                                                                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${ageClass}`}>
                                                                     In lavorazione da {days} {days === 1 ? 'giorno' : 'giorni'}
                                                                 </span>
@@ -740,7 +741,7 @@ export function VenditoreDashboardClient({ sellerId }: { sellerId: string }) {
                                                     <div className="font-bold text-ash-800 mt-1 line-clamp-1">{app.name}</div>
                                                     <div className="text-sm text-ash-500 line-clamp-1 mt-0.5">{toDialablePhone(app.phone)}</div>
                                                     <div className="mt-auto pt-3 text-xs text-ash-400 flex items-center justify-between border-t border-ash-100/60">
-                                                        <div className="mt-2">{app.funnel || 'No funnel'}</div>
+                                                        <div className="mt-2">{funnelLeggibile(app.funnel, app.launchBucket) || 'No funnel'}</div>
                                                         <div className="mt-2">GDO {app.gdoCode || '-'}</div>
                                                     </div>
                                                 </div>

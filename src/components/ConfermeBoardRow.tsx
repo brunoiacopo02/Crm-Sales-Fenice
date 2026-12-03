@@ -302,7 +302,7 @@ export function ConfermeBoardRow({ item, currentUser, isLocked, lockedByName, on
                         {layoutMode !== 'snooze' && (
                             <div className="hidden shrink-0 items-center gap-3 sm:flex">
                                 <span className="font-medium">{gdoName(item.gdo)}</span>
-                                {lead.funnel && <span className="max-w-[160px] truncate text-[var(--d-muted)]">{funnelLeggibile(lead.funnel)}</span>}
+                                {lead.funnel && <span className="max-w-[220px] truncate text-[var(--d-muted)]">{funnelLeggibile(lead.funnel, lead.launchBucket)}</span>}
                             </div>
                         )}
                         {layoutMode === 'richiami' && lead.recallDate ? (
@@ -569,7 +569,7 @@ export function ConfermeBoardRow({ item, currentUser, isLocked, lockedByName, on
                     {layoutMode !== 'snooze' && (
                         <div className="flex items-center gap-1.5 shrink-0 hidden sm:inline-flex">
                             <div className="text-brand-orange-600 font-bold truncate max-w-[150px]">{item.gdo?.displayName || item.gdo?.name || "N/A"}</div>
-                            {lead.funnel && <div className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-ash-100 text-ash-600 uppercase truncate max-w-[100px]">{lead.funnel}</div>}
+                            {lead.funnel && <div className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-ash-100 text-ash-600 uppercase truncate max-w-[180px]">{funnelLeggibile(lead.funnel, lead.launchBucket)}</div>}
                             <CompanyBadge companyId={lead.companyId} />
                         </div>
                     )}
