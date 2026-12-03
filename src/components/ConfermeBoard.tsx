@@ -733,7 +733,7 @@ export function ConfermeBoard({ currentUser, variant = 'classic' }: { currentUse
                                         <tr key={item.lead.id} onClick={() => openDrawer(item)} className="cursor-pointer border-t-2 border-[var(--d-bg)] transition-colors hover:bg-[var(--d-surface-2)]">
                                             <td className={td}>
                                                 <div className="font-semibold">{item.lead.name}</div>
-                                                {item.lead.funnel && <div className="text-[13px] text-[var(--d-muted)]">{funnelLeggibile(item.lead.funnel)}</div>}
+                                                {item.lead.funnel && <div className="text-[13px] text-[var(--d-muted)]">{funnelLeggibile(item.lead.funnel, item.lead.launchBucket)}</div>}
                                             </td>
                                             <td className={`${td} whitespace-nowrap text-[var(--d-muted)]`}>{toDialablePhone(item.lead.phone)}</td>
                                             <td className={td}>{gdoName(item.gdo)}</td>
@@ -837,7 +837,7 @@ export function ConfermeBoard({ currentUser, variant = 'classic' }: { currentUse
                                             </td>
                                             <td className={td}>
                                                 <div>{gdoName(item.gdo)}</div>
-                                                {item.lead.funnel && <div className="max-w-[160px] truncate text-[13px] text-[var(--d-muted)]">{item.lead.funnel}</div>}
+                                                {item.lead.funnel && <div className="max-w-[220px] truncate text-[13px] text-[var(--d-muted)]">{funnelLeggibile(item.lead.funnel, item.lead.launchBucket)}</div>}
                                             </td>
                                             <td className={td}>
                                                 <div className="flex flex-col gap-1">
@@ -1112,7 +1112,7 @@ export function ConfermeBoard({ currentUser, variant = 'classic' }: { currentUse
                                                     >
                                                         <td className="p-4 pl-6 align-top pt-5">
                                                             <div className="font-bold text-ash-800 text-[15px]">{item.lead.name}</div>
-                                                            <div className="text-xs text-ash-400 mt-0.5">{item.lead.funnel}</div>
+                                                            <div className="text-xs text-ash-400 mt-0.5">{funnelLeggibile(item.lead.funnel, item.lead.launchBucket)}</div>
                                                         </td>
                                                         <td className="p-4 align-top pt-5">
                                                             <div className="text-sm text-ash-600 font-medium">{toDialablePhone(item.lead.phone)}</div>
@@ -1276,7 +1276,7 @@ export function ConfermeBoard({ currentUser, variant = 'classic' }: { currentUse
                                                             <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-ash-100 text-ash-700 border border-ash-200/60">
                                                                 {item.gdo?.displayName || item.gdo?.name || "Sconosciuto"}
                                                             </span>
-                                                            {item.lead.funnel && <div className="mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-ash-50 text-ash-500 uppercase truncate max-w-[120px]">{item.lead.funnel}</div>}
+                                                            {item.lead.funnel && <div className="mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-ash-50 text-ash-500 uppercase truncate max-w-[200px]">{funnelLeggibile(item.lead.funnel, item.lead.launchBucket)}</div>}
                                                         </td>
                                                         <td className="p-4 align-top pt-5">
                                                             <div className="flex flex-col gap-2 items-start">

@@ -83,7 +83,7 @@ export function AppointmentBoard({
         const cardDiretta = (lead: any, tipo: 'upcoming' | 'past' | 'rifissaggio') => {
             const isUpcoming = tipo === 'upcoming'
             const isRifissaggio = tipo === 'rifissaggio'
-            const funnel = funnelLeggibile(lead.funnel)
+            const funnel = funnelLeggibile(lead.funnel, lead.launchBucket)
             // In mano alle Conferme per rifissarlo; gli altri senza data sono già esitati.
             const conConferme = isRifissaggio && !!lead.rifissaggioConferme
             const conEsiti = (lead.confirmationsOutcome && !isSelfBooked(lead.confirmationsOutcome)) || lead.salespersonOutcome || conConferme || lead.confSnoozeAt
@@ -328,7 +328,7 @@ export function AppointmentBoard({
             <div className="w-32 hidden md:flex flex-col items-start justify-center">
                 {lead.funnel ? (
                     <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-ash-100 text-ash-600 border border-ash-200">
-                        {lead.funnel}
+                        {funnelLeggibile(lead.funnel, lead.launchBucket)}
                     </span>
                 ) : <span className="text-[10px] text-ash-300 italic">No funnel</span>}
             </div>

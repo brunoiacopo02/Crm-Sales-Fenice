@@ -375,6 +375,8 @@ interface ScriptWidgetProps {
   leadId?: string;
   /** Lead funnel — if 'database' (case-insensitive), survey is skipped. */
   funnel?: string | null;
+  /** Pool di provenienza: i 3NR si leggono «Database con app passato». */
+  launchBucket?: string | null;
   /** Lead email — shown readonly in the header. */
   leadEmail?: string | null;
   /** Lead name — required to render the Agenda button. */
@@ -395,7 +397,7 @@ interface ScriptWidgetProps {
   variant?: 'diretta';
 }
 
-export function ScriptWidget({ leadId, funnel, leadEmail, leadName, leadPhone, agendaSentAt, agendaStatus, onSurveySaved, variant }: ScriptWidgetProps = {}) {
+export function ScriptWidget({ leadId, funnel, launchBucket, leadEmail, leadName, leadPhone, agendaSentAt, agendaStatus, onSurveySaved, variant }: ScriptWidgetProps = {}) {
   const d = variant === 'diretta';
   const company = useSalesCompany();
   const isSerenamente = company === 'serenamente';
@@ -576,7 +578,7 @@ export function ScriptWidget({ leadId, funnel, leadEmail, leadName, leadPhone, a
     // ── Veste Diretta: stessi blocchi, stessi gestori, stesso ordine. Solo la grafica.
     const attrezzo = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border-2 border-[#3D3D3D] px-3 text-[13px] font-medium text-[#F2F2F2] transition-colors hover:border-[#8C8C8C] disabled:opacity-30 disabled:hover:border-[#3D3D3D]";
     const freccia = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#3D3D3D] text-[#F2F2F2] transition-colors hover:border-[#8C8C8C] disabled:opacity-30 disabled:hover:border-[#3D3D3D]";
-    const funnelUi = funnelLeggibile(funnel) ?? funnel;
+    const funnelUi = funnelLeggibile(funnel, launchBucket) ?? funnel;
     return (
       <div className="mx-auto w-full min-w-0 max-w-3xl font-[family-name:var(--font-poppins)] text-[#F2F2F2] tabular-nums [color-scheme:dark]">
         {surveyEnabled && (leadEmail || funnelUi || surveySaved) && (
@@ -731,7 +733,7 @@ export function ScriptWidget({ leadId, funnel, leadEmail, leadName, leadPhone, a
       {surveyEnabled && (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-ash-200 bg-ash-50 px-3 py-2 text-xs">
               {leadEmail && <span className="rounded-md bg-white px-2 py-0.5 font-mono text-ash-700">{leadEmail}</span>}
-              {funnel && <span className="rounded-md bg-white px-2 py-0.5 font-semibold uppercase tracking-wider text-brand-orange-700">{funnel}</span>}
+              {funnel && <span className="rounded-md bg-white px-2 py-0.5 font-semibold uppercase tracking-wider text-brand-orange-700">{funnelLeggibile(funnel, launchBucket) ?? funnel}</span>}
               {surveySaved && <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">✓ Sondaggio salvato</span>}
           </div>
       )}
@@ -739,7 +741,7 @@ export function ScriptWidget({ leadId, funnel, leadEmail, leadName, leadPhone, a
       {/* Badge informativo: lead database → sondaggio NON richiesto ma script navigabile */}
       {surveyExcludedByFunnel && (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-              <span className="rounded-md bg-white px-2 py-0.5 font-semibold uppercase tracking-wider text-sky-700">{funnel}</span>
+              <span className="rounded-md bg-white px-2 py-0.5 font-semibold uppercase tracking-wider text-sky-700">{funnelLeggibile(funnel, launchBucket) ?? funnel}</span>
               <span>Nessun sondaggio per questo funnel — prosegui liberamente con lo script.</span>
           </div>
       )}

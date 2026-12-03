@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { getVenditoreStorico, saveVenditoreOutcome } from "@/app/actions/venditoreActions"
+import { funnelLeggibile } from "@/lib/diretta/funnel"
 import { format } from "date-fns"
 import { it } from "date-fns/locale"
 import { Search, BadgeCheck, ChevronDown, ChevronUp, Phone, FileText, Eye, EyeOff } from "lucide-react"
@@ -161,7 +162,7 @@ export function StoricoTrattativeTab({ sellerId, reloadToken = 0, onChanged, onO
                                             </div>
                                         )}
                                         <div className="text-xs text-ash-500 mt-1">
-                                            {r.funnel || "Sconosciuto"}
+                                            {funnelLeggibile(r.funnel, r.launchBucket) || "Sconosciuto"}
                                             {r.salespersonOutcomeAt && <> · Esitato il {format(new Date(r.salespersonOutcomeAt), "dd MMM yyyy", { locale: it })}</>}
                                             {outcome === "Chiuso" && r.closeAmountEur ? <> · <strong>€{hideAmounts ? HIDDEN_AMOUNT : r.closeAmountEur}</strong>{r.closeProduct ? ` (${r.closeProduct})` : ""}</> : null}
                                             {outcome !== "Chiuso" && r.notClosedReason ? <> · {r.notClosedReason}</> : null}
