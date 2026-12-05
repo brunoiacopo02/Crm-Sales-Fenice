@@ -47,16 +47,32 @@ export function AppointmentDateTimePicker({ value, onChange, compact = false, im
     return (
         <div>
         <div className={impilato ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}>
-            <input
-                type="date"
-                value={date}
-                min={giorniAmmessi ? giorniAmmessi[0] : getTodayStr()}
-                max={giorniAmmessi ? giorniAmmessi[1] : undefined}
-                onChange={(e) => onChange(buildValue(e.target.value, hour || '09', '00'))}
-                className={inputClass}
-                aria-label="Data"
-                required
-            />
+            {giorniAmmessi ? (
+                // GDO: un <input type="date"> non sa disabilitare un giorno in mezzo a min e max
+                // (l'8/12 restava cliccabile tra il 7 e il 9). Si scelgono solo i due giorni ammessi.
+                <select
+                    value={giorniAmmessi.includes(date) ? date : ''}
+                    onChange={(e) => onChange(buildValue(e.target.value, hour || '09', '00'))}
+                    className={inputClass}
+                    aria-label="Data"
+                    required
+                >
+                    <option value="" disabled>Giorno</option>
+                    {giorniAmmessi.map(g => (
+                        <option key={g} value={g}>{etichettaGiornoAppuntamento(g)}</option>
+                    ))}
+                </select>
+            ) : (
+                <input
+                    type="date"
+                    value={date}
+                    min={getTodayStr()}
+                    onChange={(e) => onChange(buildValue(e.target.value, hour || '09', '00'))}
+                    className={inputClass}
+                    aria-label="Data"
+                    required
+                />
+            )}
             <select
                 value={hour}
                 onChange={(e) => onChange(buildValue(date || getTodayStr(), e.target.value, '00'))}

@@ -78,3 +78,13 @@ test('spostamento: giorno chiuso e pomeriggio solo mattina rifiutati', () => {
     assert.deepEqual(r('2026-12-24T10:00:00Z'), { ok: true }) // 11:00 Roma
     assert.deepEqual(r('2026-12-28T17:00:00Z'), { ok: true })
 })
+
+test('5/12: ammessi lunedi 7 e mercoledi 9, l\'8/12 festivo e` rifiutato con messaggio chiaro', () => {
+    const now = A('2026-12-05T10:00:00Z')
+    assert.deepEqual(giorniAmmessiAppuntamento(now, gc), ['2026-12-07', '2026-12-09'])
+    const r = controllaAppuntamentoGdo('2026-12-08T11:00', now, gc)
+    assert.equal(r.ok, false)
+    if (!r.ok) assert.match(r.error, /8\/12 è festivo: fissa lunedì 07\/12 o mercoledì 09\/12/)
+    assert.deepEqual(controllaAppuntamentoGdo('2026-12-07T11:00', now, gc), { ok: true })
+    assert.deepEqual(controllaAppuntamentoGdo('2026-12-09T11:00', now, gc), { ok: true })
+})

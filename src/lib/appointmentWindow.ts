@@ -11,7 +11,7 @@
  */
 import { toRomeDateStr } from './dateUtils'
 import {
-    giorniChiusiCorrenti, giornoApertoDopo, isSoloMattina, oraInMattina, ULTIMA_ORA_MATTINA, type GiorniChiusi,
+    giorniChiusiCorrenti, giornoApertoDopo, isGiornoChiuso, isSoloMattina, oraInMattina, ULTIMA_ORA_MATTINA, type GiorniChiusi,
 } from './giorniChiusi'
 
 /** I due giorni ammessi ('YYYY-MM-DD' di Roma), dal più vicino al più lontano. */
@@ -81,6 +81,11 @@ export function controllaAppuntamentoGdo(
     if (appuntamentoAmmesso(quando, now, gc)) return { ok: true }
     if (isSoloMattina(giorno, gc) && giorniAmmessiAppuntamento(now, gc).includes(giorno)) {
         return { ok: false, error: `${etichettaGiornoAppuntamento(giorno)} si fissa solo la mattina: l'ultima call è alle ${ULTIMA_ORA_MATTINA}:00.` }
+    }
+    if (isGiornoChiuso(giorno, gc)) {
+        const [a, b] = giorniAmmessiAppuntamento(now, gc)
+        const [, m, d] = giorno.split('-').map(Number)
+        return { ok: false, error: `Il ${d}/${m} è festivo: fissa ${etichettaGiornoAppuntamento(a)} o ${etichettaGiornoAppuntamento(b)}.` }
     }
     return { ok: false, error: messaggioFinestraAppuntamento(now, gc) }
 }
